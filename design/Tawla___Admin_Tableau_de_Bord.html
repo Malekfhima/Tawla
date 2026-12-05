@@ -1,0 +1,295 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tawla — Admin Tableau de bord</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="ba50085dafebf224===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-saffron': '#C46A1A',
+        'brand-ceramic': '#2C5F78',
+        'success': '#246B43',
+        'on-success': '#FFFFFF',
+        'success-container': '#D3F2DF',
+        'on-success-container': '#0B3B21',
+        'warning': '#9E5B00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C7',
+        'on-warning-container': '#4A2800',
+        'light-primary': '#904800',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45D0A',
+        'light-on-primary-container': '#FFFBFF',
+        'light-secondary': '#32647D',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#AFE1FE',
+        'light-on-secondary-container': '#164257',
+        'light-tertiary': '#00628C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#007CB0',
+        'light-on-tertiary-container': '#FCFCFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF9F4',
+        'light-on-background': '#1C1C19',
+        'light-surface': '#FCF9F4',
+        'light-surface-dim': '#DCDAD5',
+        'light-surface-bright': '#FCF9F4',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F6F3EE',
+        'light-surface-container': '#F0EDE9',
+        'light-surface-container-high': '#EBE8E3',
+        'light-surface-container-highest': '#E5E2DD',
+        'light-on-surface': '#1C1C19',
+        'light-surface-variant': '#F8DDCD',
+        'light-on-surface-variant': '#554338',
+        'light-outline': '#887366',
+        'light-outline-variant': '#DBC2B2',
+        'light-inverse-surface': '#31302D',
+        'light-inverse-on-surface': '#F3F0EB',
+        'light-inverse-primary': '#FFB784',
+        'dark-primary': '#FFB784',
+        'dark-on-primary': '#4F2500',
+        'dark-primary-container': '#D77929',
+        'dark-on-primary-container': '#2D1200',
+        'dark-secondary': '#9CCDEA',
+        'dark-on-secondary': '#003549',
+        'dark-secondary-container': '#174E67',
+        'dark-on-secondary-container': '#D5EFFF',
+        'dark-tertiary': '#87CEFF',
+        'dark-on-tertiary': '#00344D',
+        'dark-tertiary-container': '#2A99D3',
+        'dark-on-tertiary-container': '#001B2B',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#131411',
+        'dark-on-background': '#E5E2DD',
+        'dark-surface': '#131411',
+        'dark-surface-dim': '#131411',
+        'dark-surface-bright': '#393936',
+        'dark-surface-container-lowest': '#0E0E0C',
+        'dark-surface-container-low': '#1C1C19',
+        'dark-surface-container': '#20201D',
+        'dark-surface-container-high': '#2A2A27',
+        'dark-surface-container-highest': '#353532',
+        'dark-on-surface': '#E5E2DD',
+        'dark-surface-variant': '#554338',
+        'dark-on-surface-variant': '#DBC2B2',
+        'dark-outline': '#A38C7E',
+        'dark-outline-variant': '#554338',
+        'dark-inverse-surface': '#E5E2DD',
+        'dark-inverse-on-surface': '#31302D',
+        'dark-inverse-primary': '#944A00',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&amp;family=Noto+Sans+Arabic:wght@400;600;700&amp;family=Source+Code+Pro:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex">
+    <!-- Barre latérale partagée Admin -->
+    <aside class="w-60 shrink-0 min-h-screen bg-light-surface-container-low border-r border-light-outline-variant p-5 flex flex-col justify-between">
+      <div class="flex flex-col gap-6">
+        <div class="flex items-center gap-3">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCkR1qUxMW0eOrcoSoYCAULo3sujCsQ_zhaHyHmLmQHthfvmTIwJXP586coxvEhbR5cUZTPZLmLFyly5YQDLYS-bhYl9n1ChCJRuoOCqJtf8XdMOFSTpzX2-sxy52_OliBmFvz10h_NakzspIFOH4dHZ-FAy1xTB-gyyuqsP7k1hvf9yTj_fCKcU2EtAIzPwbgBP50rkUk40vg1qBQr6v4_g6UjXhHYAarOfw95El47KJYugQ" alt="Tawla" class="w-10 h-10 rounded-md object-cover border border-light-outline-variant" data-stitch-original-src="37b671078c918e7b===../../images/tawla_logo.jpg">
+          <div>
+            <span class="font-headline text-title-lg text-light-on-surface block leading-tight">Tawla</span>
+            <span class="font-body text-label-sm text-light-on-surface-variant">Admin · M&#39;saken</span>
+          </div>
+        </div>
+
+        <nav aria-label="Navigation administration" class="flex flex-col gap-1.5">
+          <a href="#dashboard" aria-current="page" class="flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            Tableau de bord
+          </a>
+          <a href="#menu" class="flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">restaurant_menu</span>
+            Gestion du menu
+          </a>
+          <a href="#qr" class="flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_2</span>
+            QR Codes &amp; Tables
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-3.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-success"></span>
+        <span class="font-body text-label-sm text-light-on-surface">Salle ouverte · 12 tables</span>
+      </div>
+    </aside>
+
+    <!-- Contenu principal -->
+    <main class="flex-1 p-8 max-w-[1040px] flex flex-col gap-8">
+      <header class="flex items-center justify-between gap-4">
+        <div>
+          <h1 class="font-headline text-headline-lg text-light-on-surface">Tableau de bord</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant">Activité en direct — Aujourd&#39;hui</p>
+        </div>
+        <span class="px-3.5 py-1.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-body text-label-sm text-light-on-surface-variant">
+          Mise à jour temps réel
+        </span>
+      </header>
+
+      <!-- 3 cartes métriques clés -->
+      <section aria-label="Indicateurs du jour" class="grid grid-cols-3 gap-6 items-stretch">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-2 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-body text-label-lg text-light-on-surface-variant">Ventes du jour</span>
+            <span class="material-symbols-outlined text-light-primary text-[22px]" aria-hidden="true">payments</span>
+          </div>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">1 482,500 DT</p>
+          <p class="font-body text-body-md text-success">+14% vs hier · 64 commandes</p>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-2 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-body text-label-lg text-light-on-surface-variant">Temps moyen cuisine</span>
+            <span class="material-symbols-outlined text-light-secondary text-[22px]" aria-hidden="true">timer</span>
+          </div>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">11 min 20 s</p>
+          <p class="font-body text-body-md text-light-on-surface-variant">Objectif : &lt; 15 min</p>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-2 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-body text-label-lg text-light-on-surface-variant">Panier moyen / table</span>
+            <span class="material-symbols-outlined text-light-primary text-[22px]" aria-hidden="true">table_restaurant</span>
+          </div>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">46,300 DT</p>
+          <p class="font-body text-body-md text-light-on-surface-variant">3,2 articles en moyenne</p>
+        </article>
+      </section>
+
+      <!-- Graphique simple + Top plats -->
+      <section class="grid grid-cols-12 gap-6 items-stretch">
+        <!-- Ventes par tranche horaire -->
+        <article class="col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col justify-between gap-6 shadow-sm">
+          <div>
+            <h2 class="font-headline text-headline-md text-light-on-surface">Commandes par heure</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant">Pics entre 13h et 20h</p>
+          </div>
+          <div class="grid grid-cols-6 gap-4 items-end h-44 pt-4">
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-full bg-light-surface-variant rounded-t-md h-12"></div>
+              <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums">10h</span>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-full bg-light-primary rounded-t-md h-32"></div>
+              <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums">12h</span>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-full bg-light-primary rounded-t-md h-40"></div>
+              <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums">14h</span>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-full bg-light-surface-variant rounded-t-md h-20"></div>
+              <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums">16h</span>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-full bg-light-primary rounded-t-md h-36"></div>
+              <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums">18h</span>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-full bg-light-primary rounded-t-md h-44"></div>
+              <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums">20h</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Plats les plus commandés -->
+        <article class="col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-4 shadow-sm">
+          <h2 class="font-headline text-headline-md text-light-on-surface">Plats les plus commandés</h2>
+          <ol class="flex flex-col gap-3">
+            <li class="flex items-center justify-between gap-2 pb-2.5 border-b border-light-outline-variant">
+              <span class="font-body text-body-lg text-light-on-surface">1. Brik à l&#39;œuf &amp; thon</span>
+              <span class="font-mono text-mono-md text-light-primary tabular-nums">38</span>
+            </li>
+            <li class="flex items-center justify-between gap-2 pb-2.5 border-b border-light-outline-variant">
+              <span class="font-body text-body-lg text-light-on-surface">2. Ojja Merguez</span>
+              <span class="font-mono text-mono-md text-light-primary tabular-nums">29</span>
+            </li>
+            <li class="flex items-center justify-between gap-2 pb-2.5 border-b border-light-outline-variant">
+              <span class="font-body text-body-lg text-light-on-surface">3. Couscous Royal Agneau</span>
+              <span class="font-mono text-mono-md text-light-primary tabular-nums">24</span>
+            </li>
+            <li class="flex items-center justify-between gap-2">
+              <span class="font-body text-body-lg text-light-on-surface">4. Café Turc Zhar</span>
+              <span class="font-mono text-mono-md text-light-primary tabular-nums">21</span>
+            </li>
+          </ol>
+        </article>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

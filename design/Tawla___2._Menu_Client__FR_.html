@@ -1,0 +1,330 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tawla — Menu (FR)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="ba50085dafebf224===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-saffron': '#C46A1A',
+        'brand-ceramic': '#2C5F78',
+        'success': '#246B43',
+        'on-success': '#FFFFFF',
+        'success-container': '#D3F2DF',
+        'on-success-container': '#0B3B21',
+        'warning': '#9E5B00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFE8C7',
+        'on-warning-container': '#4A2800',
+        'light-primary': '#904800',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B45D0A',
+        'light-on-primary-container': '#FFFBFF',
+        'light-secondary': '#32647D',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#AFE1FE',
+        'light-on-secondary-container': '#164257',
+        'light-tertiary': '#00628C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#007CB0',
+        'light-on-tertiary-container': '#FCFCFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF9F4',
+        'light-on-background': '#1C1C19',
+        'light-surface': '#FCF9F4',
+        'light-surface-dim': '#DCDAD5',
+        'light-surface-bright': '#FCF9F4',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F6F3EE',
+        'light-surface-container': '#F0EDE9',
+        'light-surface-container-high': '#EBE8E3',
+        'light-surface-container-highest': '#E5E2DD',
+        'light-on-surface': '#1C1C19',
+        'light-surface-variant': '#F8DDCD',
+        'light-on-surface-variant': '#554338',
+        'light-outline': '#887366',
+        'light-outline-variant': '#DBC2B2',
+        'light-inverse-surface': '#31302D',
+        'light-inverse-on-surface': '#F3F0EB',
+        'light-inverse-primary': '#FFB784',
+        'dark-primary': '#FFB784',
+        'dark-on-primary': '#4F2500',
+        'dark-primary-container': '#D77929',
+        'dark-on-primary-container': '#2D1200',
+        'dark-secondary': '#9CCDEA',
+        'dark-on-secondary': '#003549',
+        'dark-secondary-container': '#174E67',
+        'dark-on-secondary-container': '#D5EFFF',
+        'dark-tertiary': '#87CEFF',
+        'dark-on-tertiary': '#00344D',
+        'dark-tertiary-container': '#2A99D3',
+        'dark-on-tertiary-container': '#001B2B',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#131411',
+        'dark-on-background': '#E5E2DD',
+        'dark-surface': '#131411',
+        'dark-surface-dim': '#131411',
+        'dark-surface-bright': '#393936',
+        'dark-surface-container-lowest': '#0E0E0C',
+        'dark-surface-container-low': '#1C1C19',
+        'dark-surface-container': '#20201D',
+        'dark-surface-container-high': '#2A2A27',
+        'dark-surface-container-highest': '#353532',
+        'dark-on-surface': '#E5E2DD',
+        'dark-surface-variant': '#554338',
+        'dark-on-surface-variant': '#DBC2B2',
+        'dark-outline': '#A38C7E',
+        'dark-outline-variant': '#554338',
+        'dark-inverse-surface': '#E5E2DD',
+        'dark-inverse-on-surface': '#31302D',
+        'dark-inverse-primary': '#944A00',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'title': ['"Noto Sans Arabic"', 'sans-serif'],
+        'body': ['"Noto Sans Arabic"', 'sans-serif'],
+        'label': ['"Noto Sans Arabic"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&amp;family=Noto+Sans+Arabic:wght@400;600;700&amp;family=Source+Code+Pro:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen max-w-[390px] mx-auto flex flex-col pb-24">
+    <!-- En-tête collant : Table + Recherche + Catégories -->
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-4 pt-4 pb-3 flex flex-col gap-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCkR1qUxMW0eOrcoSoYCAULo3sujCsQ_zhaHyHmLmQHthfvmTIwJXP586coxvEhbR5cUZTPZLmLFyly5YQDLYS-bhYl9n1ChCJRuoOCqJtf8XdMOFSTpzX2-sxy52_OliBmFvz10h_NakzspIFOH4dHZ-FAy1xTB-gyyuqsP7k1hvf9yTj_fCKcU2EtAIzPwbgBP50rkUk40vg1qBQr6v4_g6UjXhHYAarOfw95El47KJYugQ" alt="Tawla" class="w-9 h-9 rounded-md object-cover border border-light-outline-variant" data-stitch-original-src="37b671078c918e7b===../../images/tawla_logo.jpg">
+          <div class="flex flex-col">
+            <span class="font-headline text-title-lg text-light-on-surface leading-tight">Tawla</span>
+            <span class="font-body text-label-sm text-light-on-surface-variant tabular-nums">Table 4 · Amira</span>
+          </div>
+        </div>
+        <button type="button" class="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-body text-label-sm">
+          <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">group</span>
+          Ma table
+        </button>
+      </div>
+
+      <!-- Recherche -->
+      <div class="relative flex items-center">
+        <span class="material-symbols-outlined text-light-on-surface-variant text-[20px] absolute left-3.5 pointer-events-none" aria-hidden="true">search</span>
+        <input type="search" aria-label="Rechercher un plat" placeholder="Rechercher un plat, café, dessert..." class="w-full min-h-[44px] pl-11 pr-4 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface placeholder:text-light-on-surface-variant/70 font-body text-body-md focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 outline-none">
+      </div>
+
+      <!-- Barre de catégories collante -->
+      <div role="tablist" aria-label="Catégories du menu" class="flex items-center gap-2 overflow-x-auto pb-1">
+        <button role="tab" aria-selected="true" class="min-h-[44px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shrink-0">Tous</button>
+        <button role="tab" aria-selected="false" class="min-h-[44px] px-4 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-body text-label-lg shrink-0">Entrées</button>
+        <button role="tab" aria-selected="false" class="min-h-[44px] px-4 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-body text-label-lg shrink-0">Plats</button>
+        <button role="tab" aria-selected="false" class="min-h-[44px] px-4 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-body text-label-lg shrink-0">Cafés &amp; Thés</button>
+        <button role="tab" aria-selected="false" class="min-h-[44px] px-4 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-body text-label-lg shrink-0">Desserts</button>
+      </div>
+    </header>
+
+    <!-- Liste des plats -->
+    <main class="px-4 py-4 flex flex-col gap-6">
+      <!-- Section Entrées -->
+      <section class="flex flex-col gap-3">
+        <h2 class="font-headline text-headline-md text-light-on-surface">Entrées &amp; Partage</h2>
+
+        <!-- Plat 1 : Brik à l'œuf -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex gap-3 items-stretch shadow-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBYRuGNpFjne_VsYl0rDkp8H4c11WgwSfC55xpxckZbAIWktawRF95MZpEGFGj7zWKp6uEAMS2CU3a3M4AbiIiSGxs06x73R4H8RdlqN4HXXcTd5K1-nqGBm6l9_xiG7yYt7arifXQlSxNsXsT5tmFD4XKGl1azXPiKG4WUrIjkAdOqINrpbywvhUhtXAZsHK7QIsJ3hx2SkVxK50hunr8LlyVnwP8GaEOFKAF02EBaiQKDq03MI8Z-" alt="Brik à l&#39;œuf et thon" class="w-28 aspect-[4/3] rounded-md object-cover shrink-0 bg-light-surface-container" data-stitch-original-src="1fa617d45eb0d510===../../images/dish_brik_oeuf.jpg">
+          <div class="flex-1 flex flex-col justify-between gap-2 min-w-0">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-sm">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">fiber_new</span>
+                  Populaire
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Brik à l&#39;œuf &amp; thon</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant line-clamp-2">Feuille croustillante, thon, câpres, persil frais et citron.</p>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tabular-nums">6,500 DT</span>
+              <button type="button" aria-label="Ajouter Brik à l&#39;œuf" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container active:scale-[0.96] transition-transform duration-state-change">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add</span>
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Plat 2 : Salade Méchouia -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex gap-3 items-stretch shadow-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDReSoCi4uWWmM2gkYRzPN10Xx5eXmH6UXWrhpwlYgNJoQnPuOH7bQgymSR-YloJL7nd3rQ9Zh-ItO0ZlKB-XIKSTboS0k6HiWXKffSZblUIVOcqF4lIE8cuf5JCAn0MY4FH90Qe_7RFDUjWt_3DdS3v3VrB8tclwGmK-iWd6PZDmKpjnDUOiGrmIO1-ZuRNpgk28A1_PIM6ufvb0lmJJwo3HIaytZ6IN7w17nxpLaYINuo01d0L2DWXZVrATPi" alt="Salade Méchouia" class="w-28 aspect-[4/3] rounded-md object-cover shrink-0 bg-light-surface-container" data-stitch-original-src="05229970a09fcc35===../../images/dish_salade_mechouia.jpg">
+          <div class="flex-1 flex flex-col justify-between gap-2 min-w-0">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">eco</span>
+                  Sans gluten
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Salade Méchouia</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant line-clamp-2">Poivrons grillés au feu de bois, huile d&#39;olive de M&#39;saken, thon.</p>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tabular-nums">8,500 DT</span>
+              <button type="button" aria-label="Ajouter Salade Méchouia" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container active:scale-[0.96] transition-transform duration-state-change">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Section Plats -->
+      <section class="flex flex-col gap-3">
+        <h2 class="font-headline text-headline-md text-light-on-surface">Plats Signature</h2>
+
+        <!-- Plat 3 : Couscous Royal -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex gap-3 items-stretch shadow-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBYvconeid9ycXW97wG8THSmaV-tf58eBBTm3fdyz3gc6jFB3SuVZf_vQ7PJv-_uo31ohofQnng7eSm1C0wns3ZQic2xy9vNbRHnvVJC012VY_uDloO0Nf_2vvKumtY3O_mh6oXX3D45-OfDnqWUvkzRdPvqKp4JnxEOkQ64-WyG0pzZ4WSU_IZ-O3pQXNXRnwtk4Tx7ZiT1-2V5xvZDfRTgJfBK9QaX6059iRWmzHMKHH_IVUVCBEB4Y1BNas" alt="Couscous Royal Tunisien" class="w-28 aspect-[4/3] rounded-md object-cover shrink-0 bg-light-surface-container" data-stitch-original-src="120de0215a2b3c2d===../../images/dish_couscous_royal.jpg">
+          <div class="flex-1 flex flex-col justify-between gap-2 min-w-0">
+            <div class="flex flex-col gap-1">
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Couscous Royal Agneau</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant line-clamp-2">Semoule fine roulée main, épaule d&#39;agneau, pois chiches et courge.</p>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tabular-nums">24,500 DT</span>
+              <div class="inline-flex items-center gap-1 bg-light-surface-container rounded-full p-1">
+                <button type="button" aria-label="Retirer un Couscous" class="w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">remove</span>
+                </button>
+                <span class="font-mono text-mono-md text-light-on-surface px-2 tabular-nums">1</span>
+                <button type="button" aria-label="Ajouter un Couscous" class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Plat 4 : Ojja Merguez -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex gap-3 items-stretch shadow-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBp9lDHmhAg6DdwQqt7-O4aZdlaRHZh1DZIE_mOYm0nAsj7LscCs_fzzjjrjP1amcI1jU27tItz-_Pg77Dhj6u9le6nkoIr2Et-ciZyEmllt31Lerxa1E6btvCBuhrrWyoZdfJgAqStiZvtQUFGndg-4aMUcQJMhADlj0wkGkHSUvCBDlHY8-JWO2_MTfK0iSwpOBvh5EyiTBlS_82scJPX-NOt418sj1BE0XhgFAVAAjvWtLDaDO91a6ZZ" alt="Ojja Merguez" class="w-28 aspect-[4/3] rounded-md object-cover shrink-0 bg-light-surface-container" data-stitch-original-src="841e623c2bc34a09===../../images/dish_ojja_merguez.jpg">
+          <div class="flex-1 flex flex-col justify-between gap-2 min-w-0">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-body text-label-sm">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">local_fire_department</span>
+                  Épicé
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Ojja Merguez</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant line-clamp-2">Tomates mijotées, harissa maison, merguez grillées et deux œufs.</p>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tabular-nums">15,500 DT</span>
+              <button type="button" aria-label="Ajouter Ojja Merguez" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container active:scale-[0.96] transition-transform duration-state-change">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add</span>
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Plat 5 : Café Turc -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex gap-3 items-stretch shadow-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDLTxsYoybCS5vdsGV7Lv1eAuxOzlG7LkdZvFvYBq3D6qQf6SiBnfRcf-m1l2YasrzHCQKy9uviBUKBPaOqfauA2UK0FfrvkJcqgUXB40cXMzEU4PLLPKP0JZM4wuXbZa5DTAaCSnNFAHJxCfS3i-ruGpxJ_5ySqxL3s0B520aYWOUaJLZwtCPIbqZyoht4ZvUdAzoCrwjlA61G1L_DjUJ-pd0YxUMQyvH_iGVRD2cjP5ZnA8sD8NX3" alt="Café Turc à la fleur d&#39;oranger" class="w-28 aspect-[4/3] rounded-md object-cover shrink-0 bg-light-surface-container" data-stitch-original-src="1935137ce993c55a===../../images/dish_cafe_turc.jpg">
+          <div class="flex-1 flex flex-col justify-between gap-2 min-w-0">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">eco</span>
+                  Végétarien
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Café Turc Zhar</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant line-clamp-2">Torréfaction lente, touche d&#39;eau de fleur d&#39;oranger de Nabeul.</p>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tabular-nums">4,200 DT</span>
+              <button type="button" aria-label="Ajouter Café Turc Zhar" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container active:scale-[0.96] transition-transform duration-state-change">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Barre de panier fixe en bas (usage à une main) -->
+    <div class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] p-4 bg-light-surface border-t border-light-outline-variant z-30">
+      <button type="button" class="w-full min-h-[52px] px-5 py-3 rounded-md bg-light-primary text-light-on-primary flex items-center justify-between shadow-sm hover:bg-light-primary-container transition-colors duration-state-change">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-light-surface-container-lowest text-light-primary font-mono text-label-sm tabular-nums">2</span>
+          <span class="font-body text-label-lg">Voir mon panier</span>
+        </div>
+        <span class="font-mono text-mono-md tabular-nums">31,000 DT</span>
+      </button>
+    </div>
+  </div>
+
+
+</body></html>
