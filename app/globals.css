@@ -28,4 +28,14 @@ textarea {
   body {
     background: white;
   }
+
+  /* Printing a single chevalet from /admin/qr */
+  body.print-single-ticket article[data-qr-ticket] {
+    display: none !important;
+  }
+
+  body.print-single-ticket article[data-qr-ticket].is-print-target {
+    display: flex !important;
+    margin: 0 auto;
+  }
 }
