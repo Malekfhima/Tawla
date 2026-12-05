@@ -1,8 +1,21 @@
+# Dependencies
 node_modules/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Builds and tests
 build/
 dist/
 coverage/
-.DS_Store
-*.log
+
+# Environment files (templates are versioned)
 .env*
 !.env.example
+
+# OS and logs
+.DS_Store
+*.log

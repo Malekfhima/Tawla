@@ -1,0 +1,90 @@
+import { z } from "zod";
+import { ORDER_STATUSES } from "@/types/app";
+
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+export const tokenSchema = z
+  .string()
+  .trim()
+  .min(10, "Jeton de table invalide.")
+  .max(128, "Jeton de table invalide.")
+  .regex(TOKEN_PATTERN, "Jeton de table invalide.");
+
+export const orderIdSchema = z.uuid("Identifiant de commande invalide.");
+
+export const orderStatusSchema = z.enum(ORDER_STATUSES);
+
+/** Removes control characters and collapses whitespace. */
+export function sanitizePersonName(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function sanitizeNote(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+export const personNameSchema = z
+  .string()
+  .max(200, "Prénom trop long.")
+  .transform(sanitizePersonName)
+  .pipe(
+    z
+      .string()
+      .min(1, "Le prénom est obligatoire.")
+      .max(40, "Le prénom ne doit pas dépasser 40 caractères."),
+  );
+
+export const orderLineSchema = z
+  .strictObject({
+    menu_item_id: z.uuid("Identifiant de plat invalide."),
+    quantity: z
+      .number("Quantité invalide.")
+      .int("La quantité doit être un entier.")
+      .min(1, "La quantité minimale est 1.")
+      .max(20, "La quantité maximale est 20."),
+  })
+  .strict();
+
+export const orderNoteSchema = z.preprocess(
+  (value) => (value === null || value === "" ? undefined : value),
+  z
+    .string()
+    .max(200, "La note ne doit pas dépasser 200 caractères.")
+    .transform(sanitizeNote)
+    .optional(),
+);
+
+/**
+ * Strict input for POST /api/orders. Unknown keys (especially any price)
+ * are rejected by `strictObject`.
+ */
+export const createOrderSchema = z
+  .strictObject({
+    token: tokenSchema,
+    person: personNameSchema,
+    items: z
+      .array(orderLineSchema)
+      .min(1, "Ajoutez au moins un article.")
+      .max(30, "Maximum 30 lignes par commande."),
+    note: orderNoteSchema,
+  })
+  .strict();
+
+export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+
+export const updateOrderStatusSchema = z
+  .strictObject({
+    orderId: orderIdSchema,
+    status: orderStatusSchema,
+  })
+  .strict();
+
+export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;

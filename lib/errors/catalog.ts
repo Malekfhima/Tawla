@@ -1,0 +1,171 @@
+import type { Language } from "@/types/app";
+
+export type LocalizedMessages = Record<Language, string>;
+
+export const ERROR_CATALOG = {
+  INVALID_INPUT: {
+    status: 400,
+    messages: {
+      fr: "Vérifiez les informations envoyées.",
+      ar: "يرجى التحقق من المعلومات المرسلة.",
+      en: "Please check the information you submitted.",
+    },
+  },
+  INVALID_TABLE: {
+    status: 404,
+    messages: {
+      fr: "Ce QR code ne correspond à aucune table. Demandez de l'aide à un serveur.",
+      ar: "رمز QR هذا لا يطابق أي طاولة. يرجى طلب المساعدة من النادل.",
+      en: "This QR code does not match any table. Please ask a waiter for help.",
+    },
+  },
+  INVALID_NAME: {
+    status: 400,
+    messages: {
+      fr: "Indiquez un prénom valide (1 à 40 caractères).",
+      ar: "أدخل اسماً صالحاً (من 1 إلى 40 حرفاً).",
+      en: "Enter a valid first name (1 to 40 characters).",
+    },
+  },
+  INVALID_ITEMS: {
+    status: 400,
+    messages: {
+      fr: "Votre commande est vide ou contient trop d'articles.",
+      ar: "طلبك فارغ أو يحتوي على عناصر كثيرة جداً.",
+      en: "Your order is empty or contains too many items.",
+    },
+  },
+  INVALID_QUANTITY: {
+    status: 400,
+    messages: {
+      fr: "Les quantités doivent être comprises entre 1 et 20.",
+      ar: "يجب أن تكون الكميات بين 1 و20.",
+      en: "Quantities must be between 1 and 20.",
+    },
+  },
+  ITEM_UNAVAILABLE: {
+    status: 409,
+    messages: {
+      fr: "Un plat de votre commande n'est plus disponible. Retirez-le puis réessayez.",
+      ar: "أحد الأطباق في طلبك غير متوفر حالياً. احذفه ثم أعد المحاولة.",
+      en: "One of the dishes in your order is no longer available. Remove it and try again.",
+    },
+  },
+  RATE_LIMITED: {
+    status: 429,
+    messages: {
+      fr: "Trop de commandes envoyées. Patientez une minute avant de réessayer.",
+      ar: "تم إرسال طلبات كثيرة. انتظر دقيقة ثم أعد المحاولة.",
+      en: "Too many orders sent. Please wait a minute and try again.",
+    },
+  },
+  ORDER_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Commande introuvable.",
+      ar: "الطلب غير موجود.",
+      en: "Order not found.",
+    },
+  },
+  TABLE_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Table introuvable.",
+      ar: "الطاولة غير موجودة.",
+      en: "Table not found.",
+    },
+  },
+  UNAUTHORIZED: {
+    status: 401,
+    messages: {
+      fr: "Vous devez être connecté.",
+      ar: "يجب تسجيل الدخول.",
+      en: "You must be signed in.",
+    },
+  },
+  FORBIDDEN: {
+    status: 403,
+    messages: {
+      fr: "Vous n'avez pas les droits nécessaires.",
+      ar: "ليست لديك الصلاحيات اللازمة.",
+      en: "You do not have the required permissions.",
+    },
+  },
+  INVALID_CREDENTIALS: {
+    status: 401,
+    messages: {
+      fr: "Email ou mot de passe incorrect.",
+      ar: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+      en: "Incorrect email or password.",
+    },
+  },
+  NO_STAFF_ACCESS: {
+    status: 403,
+    messages: {
+      fr: "Ce compte n'a pas accès au personnel. Contactez le gérant.",
+      ar: "هذا الحساب لا يملك صلاحية الوصول إلى فريق العمل. اتصل بالمسؤول.",
+      en: "This account has no staff access. Contact the manager.",
+    },
+  },
+  INVALID_STATUS_TRANSITION: {
+    status: 409,
+    messages: {
+      fr: "Cette transition de statut n'est pas autorisée.",
+      ar: "تغيير الحالة هذا غير مسموح به.",
+      en: "This status transition is not allowed.",
+    },
+  },
+  FILE_TOO_LARGE: {
+    status: 413,
+    messages: {
+      fr: "L'image dépasse 2 Mo.",
+      ar: "حجم الصورة يتجاوز 2 ميغابايت.",
+      en: "The image exceeds 2 MB.",
+    },
+  },
+  UNSUPPORTED_FILE_TYPE: {
+    status: 415,
+    messages: {
+      fr: "Format d'image non supporté. Utilisez JPEG, PNG ou WebP.",
+      ar: "صيغة الصورة غير مدعومة. استخدم JPEG أو PNG أو WebP.",
+      en: "Unsupported image format. Use JPEG, PNG or WebP.",
+    },
+  },
+  UPLOAD_FAILED: {
+    status: 502,
+    messages: {
+      fr: "L'envoi de l'image a échoué. Réessayez.",
+      ar: "فشل إرسال الصورة. أعد المحاولة.",
+      en: "Image upload failed. Please try again.",
+    },
+  },
+  DUPLICATE_TABLE: {
+    status: 409,
+    messages: {
+      fr: "Ce numéro de table existe déjà.",
+      ar: "رقم الطاولة هذا موجود مسبقاً.",
+      en: "This table number already exists.",
+    },
+  },
+  QR_GENERATION_FAILED: {
+    status: 500,
+    messages: {
+      fr: "Impossible de générer le QR code.",
+      ar: "تعذر إنشاء رمز QR.",
+      en: "Could not generate the QR code.",
+    },
+  },
+  INTERNAL_ERROR: {
+    status: 500,
+    messages: {
+      fr: "Une erreur inattendue est survenue. Réessayez dans un instant.",
+      ar: "حدث خطأ غير متوقع. أعد المحاولة بعد قليل.",
+      en: "An unexpected error occurred. Please try again shortly.",
+    },
+  },
+} as const satisfies Record<
+  string,
+  { status: number; messages: LocalizedMessages }
+>;
+
+export type ErrorCode = keyof typeof ERROR_CATALOG;

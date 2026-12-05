@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #fdf3f2;
+  --color-brand-100: #fbe4e2;
+  --color-brand-600: #9c2723;
+  --color-brand-700: #7f1d1d;
+  --color-brand-900: #4c1010;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: white;
+  }
+}

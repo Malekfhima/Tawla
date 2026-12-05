@@ -1,0 +1,61 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { fetchStaffRole } from "@/lib/auth/roles";
+import { loginSchema, sanitizeNextPath } from "@/lib/validators/auth";
+import { logServerError } from "@/lib/logger";
+import { isPublicEnvConfigured } from "@/lib/env";
+
+export async function loginAction(formData: FormData): Promise<void> {
+  if (!isPublicEnvConfigured()) {
+    redirect("/staff/login?error=config");
+  }
+
+  const parsed = loginSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  });
+
+  const next = sanitizeNextPath(
+    typeof formData.get("next") === "string" ? (formData.get("next") as string) : null,
+  );
+
+  if (!parsed.success) {
+    redirect("/staff/login?error=invalid");
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: parsed.data.email,
+    password: parsed.data.password,
+  });
+
+  if (error || !data.user) {
+    logServerError("auth.login", error ?? new Error("No user returned"));
+    redirect("/staff/login?error=invalid");
+  }
+
+  const role = await fetchStaffRole(supabase, data.user.id);
+
+  if (!role) {
+    await supabase.auth.signOut();
+    redirect("/staff/login?error=no_access");
+  }
+
+  if (next && !(role !== "admin" && next.startsWith("/admin"))) {
+    redirect(next);
+  }
+
+  redirect(role === "admin" ? "/admin" : "/staff");
+}
+
+export async function logoutAction(): Promise<void> {
+  if (!isPublicEnvConfigured()) {
+    redirect("/staff/login?error=config");
+  }
+
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect("/staff/login");
+}

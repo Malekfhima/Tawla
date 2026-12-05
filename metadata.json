@@ -1,6 +1,0 @@
-{
-  "name": "Tawla — Commande QR & Cuisine KDS",
-  "description": "Application complète de commande à table par QR code, écran cuisine KDS temps réel et gestion restaurant pour Tawla Café-Restaurant M'saken.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
