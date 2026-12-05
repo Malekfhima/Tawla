@@ -80,6 +80,29 @@ export const createOrderSchema = z
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
+export const orderRatingCommentSchema = z.preprocess(
+  (value) => (value === null || value === "" ? undefined : value),
+  z
+    .string()
+    .max(300, "Le commentaire ne doit pas dépasser 300 caractères.")
+    .transform(sanitizeNote)
+    .transform((value) => (value === "" ? undefined : value))
+    .optional(),
+);
+
+export const orderRatingSchema = z
+  .strictObject({
+    rating: z
+      .number("Choisissez une note entre 1 et 5 étoiles.")
+      .int("La note doit être un entier.")
+      .min(1, "La note minimale est 1 étoile.")
+      .max(5, "La note maximale est 5 étoiles."),
+    comment: orderRatingCommentSchema,
+  })
+  .strict();
+
+export type OrderRatingInput = z.infer<typeof orderRatingSchema>;
+
 export const updateOrderStatusSchema = z
   .strictObject({
     orderId: orderIdSchema,

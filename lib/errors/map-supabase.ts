@@ -11,6 +11,14 @@ const RPC_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
   { fragment: "rate_limited", code: "RATE_LIMITED" },
 ];
 
+const RATING_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
+  { fragment: "already_rated", code: "ALREADY_RATED" },
+  { fragment: "order_not_served", code: "ORDER_NOT_SERVED" },
+  { fragment: "order_not_found", code: "ORDER_NOT_FOUND" },
+  { fragment: "invalid_comment", code: "INVALID_INPUT" },
+  { fragment: "invalid_rating", code: "INVALID_RATING" },
+];
+
 /**
  * Translates exceptions raised by the SQL function create_order into safe
  * application errors. Anything unknown becomes a generic 500.
@@ -27,5 +35,20 @@ export function mapCreateOrderError(rawMessage: string): AppError {
 
   return new AppError("INTERNAL_ERROR", {
     internalMessage: `create_order failed: ${rawMessage}`,
+  });
+}
+
+/** Maps submit_order_rating exceptions without leaking SQL details. */
+export function mapSubmitOrderRatingError(rawMessage: string): AppError {
+  for (const { fragment, code } of RATING_ERRORS) {
+    if (rawMessage.includes(fragment)) {
+      return new AppError(code, {
+        internalMessage: `submit_order_rating failed: ${rawMessage}`,
+      });
+    }
+  }
+
+  return new AppError("INTERNAL_ERROR", {
+    internalMessage: `submit_order_rating failed: ${rawMessage}`,
   });
 }

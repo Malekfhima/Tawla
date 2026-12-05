@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Language, MenuView, OrderStatus } from "@/types/app";
+import { OrderRating } from "@/components/client/OrderRating";
 
 interface Copy {
   yourName: string;
@@ -374,6 +375,8 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           {statusError && (
             <p className="mt-4 text-sm text-amber-700">{copy.retry}</p>
           )}
+
+          {status === "served" && <OrderRating orderId={orderId} language={lang} />}
 
           <button
             type="button"

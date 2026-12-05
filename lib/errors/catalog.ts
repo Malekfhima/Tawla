@@ -67,6 +67,30 @@ export const ERROR_CATALOG = {
       en: "Order not found.",
     },
   },
+  ORDER_NOT_SERVED: {
+    status: 409,
+    messages: {
+      fr: "Vous pourrez évaluer le service dès que la commande sera servie.",
+      ar: "يمكنك تقييم الخدمة بعد تقديم الطلب.",
+      en: "You can rate the service once the order has been served.",
+    },
+  },
+  ALREADY_RATED: {
+    status: 409,
+    messages: {
+      fr: "Cette commande a déjà été évaluée.",
+      ar: "تم تقييم هذا الطلب مسبقاً.",
+      en: "This order has already been rated.",
+    },
+  },
+  INVALID_RATING: {
+    status: 400,
+    messages: {
+      fr: "Choisissez une note entre 1 et 5 étoiles.",
+      ar: "اختر تقييماً من 1 إلى 5 نجوم.",
+      en: "Choose a rating between 1 and 5 stars.",
+    },
+  },
   TABLE_NOT_FOUND: {
     status: 404,
     messages: {

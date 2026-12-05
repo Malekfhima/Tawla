@@ -6,9 +6,9 @@ import type {
   OrderStatus,
 } from "@/types/app";
 import { isActiveOrderStatus, isOrderStatus } from "@/types/app";
-import type { CreateOrderInput } from "@/lib/validators/order";
+import type { CreateOrderInput, OrderRatingInput } from "@/lib/validators/order";
 import { AppError } from "@/lib/errors/app-error";
-import { mapCreateOrderError } from "@/lib/errors/map-supabase";
+import { mapCreateOrderError, mapSubmitOrderRatingError } from "@/lib/errors/map-supabase";
 import { assertTransition } from "@/lib/orders/transitions";
 import { logServerError } from "@/lib/logger";
 
@@ -102,6 +102,22 @@ export async function createOrder(
   }
 
   return data;
+}
+
+export async function submitOrderRating(
+  supabase: SupabaseClient<Database>,
+  orderId: string,
+  input: OrderRatingInput,
+): Promise<void> {
+  const { error } = await supabase.rpc("submit_order_rating", {
+    p_order_id: orderId,
+    p_rating: input.rating,
+    p_comment: input.comment ?? "",
+  });
+
+  if (error) {
+    throw mapSubmitOrderRatingError(error.message);
+  }
 }
 
 export async function getOrderStatus(

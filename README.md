@@ -70,19 +70,22 @@ npm start
 
 ### Appliquer les migrations SQL (ajouts uniquement)
 
-Trois fichiers sont fournis, dans cet ordre.
+Quatre fichiers sont fournis, dans cet ordre.
 
-1. `20261205000000_baseline_schema.sql` : crée les 7 tables, contraintes, index, RLS, les fonctions `create_order` / `order_status` / `get_table_by_token` / `is_staff` / `is_admin`, le trigger de transitions, la publication Realtime `orders` et une ligne `restaurants` par défaut. **Idempotent** : ne supprime aucune table existante.
+1. `20261205000000_baseline_schema.sql` : crée les 8 tables, contraintes, index, RLS, les fonctions `create_order` / `order_status` / `get_table_by_token` / `is_staff` / `is_admin`, le trigger de transitions, la publication Realtime `orders` et une ligne `restaurants` par défaut. **Idempotent** : ne supprime aucune table existante.
 2. `20261205000100_order_status_timestamps.sql` : ajoute le trigger qui remplit `ready_at` / `served_at` (colonnes déjà présentes dans le schéma de base), nécessaires au temps moyen de préparation.
 3. `20261205000200_menu_images_storage.sql` : crée le bucket public `menu-images` (2 Mo, JPEG/PNG/WebP) et ses politiques admin via `public.is_admin()`.
+4. `20261205000300_order_ratings.sql` : table `order_ratings` (note 1–5 + commentaire ≤ 300, une par commande), RPC publique `submit_order_rating` limitée aux commandes `served`, lecture réservée au personnel.
 
 ```bash
 npx supabase login
 npx supabase link --project-ref <project-ref>
-npx supabase db push
+npx supabase db push --remote
 ```
 
-Alternative sans CLI : exécuter les deux fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
+> CLI Supabase v3 cible le stack local par défaut : `--remote` est obligatoire pour le projet lié.
+
+Alternative sans CLI : exécuter les quatre fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
 
 ### Créer un compte personnel
 
@@ -125,6 +128,7 @@ Aucune clé `service_role` n'est utilisée, ni côté client, ni côté serveur.
 - La RPC `create_order` valide le jeton, recalcule les prix, vérifie la disponibilité et applique la limite de 10 commandes/minute/table.
 - Erreurs SQL traduites : `invalid_table` → 404, `rate_limited` → 429, `item_unavailable` → 409, autres validations → 400, inconnu → 500. Chaque réponse contient `code`, `message` (langue de `Accept-Language`) et `messages` (fr/ar/en).
 - `GET /api/orders/[id]/status` appelle `order_status`, valide l'UUID, limite à 60 requêtes/minute/IP.
+- `POST /api/orders/[id]/rating` accepte `{ rating: 1–5, comment?: ≤ 300 }` uniquement quand la commande est `served`, une seule fois. La RPC `submit_order_rating` vérifie le statut et l'unicité ; la table n'est jamais accessible en écriture directe. Limite : 10 tentatives/minute/IP.
 
 Exemple de réponse d'erreur :
 
@@ -159,6 +163,7 @@ Exemple de réponse d'erreur :
 - Erreurs centralisées : `AppError` + catalogue fr/ar/en ; les messages internes (SQL, stack) ne sortent jamais, ils sont journalisés en JSON (`logServerError`).
 - En-têtes dans `next.config.ts` : CSP (scripts Next + Supabase REST/Realtime, images Supabase), `X-Frame-Options: DENY`, `Referrer-Policy`, `X-Content-Type-Options`, `Permissions-Policy`, HSTS.
 - Les lectures de `orders` passent uniquement par un client lié à la session personnel, ou par la RPC `order_status` pour le suivi public. Le menu public ne lit que `tables`, `restaurants`, `categories`, `menu_items`.
+- `order_ratings` n'a aucune politique publique : l'écriture passe par `submit_order_rating`, la lecture est réservée au personnel (`is_staff()`), et `anon` n'a aucun privilège sur la table.
 - Rate limit applicatif en mémoire pour le polling ; la limite de commande faisant autorité est celle de la fonction SQL (partagée entre instances).
 
 ## 6. Tests
@@ -167,11 +172,13 @@ Exemple de réponse d'erreur :
 npm test
 ```
 
-Résultat actuel : **47 tests, 3 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
+Résultat actuel : **60 tests, 5 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
 
 - `tests/validators/order.test.ts` : prénom nettoyé/limité, jeton, 30 lignes max, quantités 0/21/1,5, note 201, rejet des prix, panier vide.
+- `tests/validators/rating.test.ts` : notes 1–5, rejet de 0/6/4,5/"5", commentaire nettoyé, vide ou > 300, clés inconnues.
 - `tests/orders/transitions.test.ts` : les 25 paires de statuts, annulation impossible après `served`, résurrection impossible.
 - `tests/services/create-order-errors.test.ts` : chaque erreur `create_order` (jeton, nom, items, quantité, indisponibilité, débit) mappée vers le bon code HTTP et les 3 langues ; aucune fuite du message SQL ; vérification que seuls `menu_item_id` + `quantity` partent vers Postgres.
+- `tests/services/rating.test.ts` : mapping `order_not_found` / `order_not_served` / `already_rated` / `invalid_rating` / `invalid_comment`, arguments RPC exacts.
 
 ## 7. Vérifier que les RLS ne sont pas contournées
 
@@ -224,7 +231,8 @@ Attendu : refus (401/403 ou policy violation).
 7. Marquer un plat indisponible côté admin puis commander → 409 `ITEM_UNAVAILABLE`.
 8. Ajouter un champ `total` ou `unit_price` au JSON → 400 `INVALID_INPUT`, aucun prix accepté.
 9. Après envoi, le suivi se met à jour toutes les 5 s ; après « servie », le polling s'arrête.
-10. Couper le réseau pendant le suivi → message de reprise, aucune commande dupliquée.
+10. Une fois « servie », saisir 1–5 étoiles et un commentaire → remerciement ; soumettre à nouveau → « déjà évaluée » ; avant « servie », l'API refuse (409).
+11. Couper le réseau pendant le suivi → message de reprise, aucune commande dupliquée.
 
 ### Cuisine / service
 
@@ -256,7 +264,8 @@ Attendu : refus (401/403 ou policy violation).
 1. `POST /api/orders` avec un jeton d'une autre table et des UUID de plats d'un autre restaurant → refusé par `create_order`.
 2. Injecter du HTML/JS dans le prénom ou la note → affiché comme texte (React échappe), longueurs contrôlées.
 3. Forger un `orderId` arbitraire sur `/api/orders/[id]/status` → 404, pas de fuite.
-4. Dépasser 60 requêtes/minute sur le suivi → 429 + `Retry-After`.
+4. Tenter d'évaluer une commande non servie, ou deux fois → 409 ; lire `order_ratings` avec la clé publishable → 401.
+5. Dépasser 60 requêtes/minute sur le suivi → 429 + `Retry-After`.
 5. Tenter d'écrire dans `menu_items` avec la clé publishable → RLS refuse.
 6. Vérifier les en-têtes (CSP, `X-Frame-Options`, `Referrer-Policy`) avec `curl -I`.
 
@@ -271,7 +280,7 @@ Attendu : refus (401/403 ou policy violation).
 7. **Statuts** : `orders.status` est typé `string` dans les types générés, puis validé par une union applicative (`OrderStatus`) et Zod. Si la base utilise un enum Postgres, remplacez le champ par le type d'enum généré.
 8. **Rate limit applicatif** : en mémoire, donc par instance. La limite de commandes fait autorité en base.
 9. **Nom des lignes** : `order_items.name` est le snapshot écrit par `create_order` ; la langue de ce snapshot dépend de la fonction SQL existante.
-10. La génération de types via `--project-id` est dépréciée par Supabase CLI v3 ; le script reste fonctionnel, mais migrera vers `--remote`/projet lié.
+10. Le script `db:types` utilise `--remote` et le projet lié ; `--project-id` est déprécié par Supabase CLI v3.
 
 ## 10. Améliorations production
 
