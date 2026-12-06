@@ -11,6 +11,7 @@ L'application de production occupe la racine du dépôt ; les maquettes HTML son
 │   ├── t/[token]/page.tsx                 # écran client (sans compte)
 │   ├── api/orders/route.ts                # POST commande (Zod -> RPC create_order)
 │   ├── api/orders/[id]/status/route.ts   # GET statut public, rate limité
+│   ├── api/service-requests/route.ts      # POST appel serveur / addition / eau
 │   ├── staff/
 │   │   ├── login/{page.tsx,actions.ts}    # connexion / déconnexion
 │   │   ├── page.tsx                       # écran cuisine temps réel
@@ -25,17 +26,17 @@ L'application de production occupe la racine du dépôt ; les maquettes HTML son
 │   │   ├── qr/page.tsx                    # planche A6 imprimable
 │   │   └── actions.ts                     # Server Actions admin
 ├── components/
-│   ├── client/ClientMenu.tsx
-│   ├── staff/KitchenBoard.tsx
+│   ├── client/{ClientMenu,OrderRating,ServiceRequestButtons}.tsx
+│   ├── staff/{KitchenBoard,ServiceRequestsPanel}.tsx
 │   └── admin/{ActionForm,PrintButton}.tsx
 ├── lib/
 │   ├── supabase/{client,server,middleware}.ts
 │   ├── auth/{roles,session}.ts
-│   ├── validators/{order,menu,auth}.ts
-│   ├── services/{menu,orders,admin-menu,tables,stats,upload,restaurant,admin-guard}.ts
+│   ├── validators/{order,service-request,menu,auth}.ts
+│   ├── services/{menu,orders,service-requests,admin-menu,tables,stats,upload,restaurant,admin-guard}.ts
 │   ├── orders/{transitions,group}.ts
 │   ├── errors/{catalog,app-error,map-supabase}.ts
-│   ├── hooks/useRealtimeOrders.ts
+│   ├── hooks/{useRealtimeOrders,useRealtimeServiceRequests}.ts
 │   ├── http.ts, env.ts, rate-limit.ts, logger.ts, dates.ts, qr.ts, action-result.ts
 ├── types/{database,app}.ts
 ├── tests/{validators,orders,services}/
@@ -70,13 +71,14 @@ npm start
 
 ### Appliquer les migrations SQL (ajouts uniquement)
 
-Cinq fichiers sont fournis, dans cet ordre.
+Six fichiers sont fournis, dans cet ordre.
 
 1. `20261205000000_baseline_schema.sql` : crée les 8 tables, contraintes, index, RLS, les fonctions `create_order` / `order_status` / `get_table_by_token` / `is_staff` / `is_admin`, le trigger de transitions, la publication Realtime `orders` et une ligne `restaurants` par défaut. **Idempotent** : ne supprime aucune table existante.
 2. `20261205000100_order_status_timestamps.sql` : ajoute le trigger qui remplit `ready_at` / `served_at` (colonnes déjà présentes dans le schéma de base), nécessaires au temps moyen de préparation.
 3. `20261205000200_menu_images_storage.sql` : crée le bucket public `menu-images` (2 Mo, JPEG/PNG/WebP) et ses politiques admin via `public.is_admin()`.
 4. `20261205000300_order_ratings.sql` : table `order_ratings` (note 1–5 + commentaire ≤ 300, une par commande), RPC publique `submit_order_rating` limitée aux commandes `served`, lecture réservée au personnel.
 5. `20261206000000_order_items_ready.sql` : colonne `order_items.ready`, mise à jour réservée au personnel, et RPC publique `order_tracking` (statut + état de chaque plat) pour le suivi client.
+6. `20261207000000_service_requests.sql` : table `service_requests` (appel serveur / addition / eau), RLS personnel en lecture seule, RPC publique `request_service` (jeton, anti-doublon par type, 5 demandes / 10 min / table) et RPC personnel `handle_service_request` (marque traitée + `handled_by`), Realtime sur la table.
 
 ```bash
 npx supabase login
@@ -86,7 +88,7 @@ npx supabase db push --remote
 
 > CLI Supabase v3 cible le stack local par défaut : `--remote` est obligatoire pour le projet lié.
 
-Alternative sans CLI : exécuter les cinq fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
+Alternative sans CLI : exécuter les six fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
 
 ### Créer un compte personnel
 
@@ -130,6 +132,8 @@ Aucune clé `service_role` n'est utilisée, ni côté client, ni côté serveur.
 - Erreurs SQL traduites : `invalid_table` → 404, `rate_limited` → 429, `item_unavailable` → 409, autres validations → 400, inconnu → 500. Chaque réponse contient `code`, `message` (langue de `Accept-Language`) et `messages` (fr/ar/en).
 - `GET /api/orders/[id]/status` appelle `order_tracking`, valide l'UUID, limite à 60 requêtes/minute/IP, et renvoie le statut avec chaque plat et son état `ready`.
 - `POST /api/orders/[id]/rating` accepte `{ rating: 1–5, comment?: ≤ 300 }` uniquement quand la commande est `served`, une seule fois. La RPC `submit_order_rating` vérifie le statut et l'unicité ; la table n'est jamais accessible en écriture directe. Limite : 10 tentatives/minute/IP.
+- `POST /api/service-requests` accepte uniquement `{ token, type: waiter | bill | water | other }` (aucun `table_id`, statut ni horodatage). La RPC `request_service` valide le jeton, renvoie la demande déjà ouverte du même type (idempotent, pas de doublon) et applique 5 demandes / 10 minutes / table. Limite HTTP : 10 tentatives/minute/IP.
+- Trois boutons client (« Appeler le serveur », « Demander l'addition », « Besoin d'eau ») avec état « Demande envoyée » ; les messages d'erreur suivent la langue du menu (fr/ar/en).
 
 Exemple de réponse d'erreur :
 
@@ -149,6 +153,7 @@ Exemple de réponse d'erreur :
 - Transitions autorisées : `new → preparing → ready → served`, annulation possible depuis `new`, `preparing` ou `ready` ; aucune transition depuis `served`/`cancelled`.
 - `useRealtimeOrders` : chargement initial via Server Action, abonnement Realtime `INSERT`/`UPDATE`, refetch ciblé (numéro de table + lignes), déduplication par id, reconnexion exponentielle (max 30 s), reprise sur `online`, nettoyage complet au démontage.
 - Les commandes actives sont groupées par table avec temps d'attente ; chaque plat peut être marqué prêt individuellement, et l'état se propage au suivi client.
+- Panneau « Demandes des tables » : liste temps réel (`service_requests` en Realtime), bouton « Traitée » (RPC `handle_service_request`, `handled_by` = compte connecté), compteur visuel. L'alerte sonore nécessite d'activer le son une fois (politique des navigateurs) ; aucun fichier audio n'est nécessaire (Web Audio).
 
 ### Administrateur
 
@@ -173,13 +178,15 @@ Exemple de réponse d'erreur :
 npm test
 ```
 
-Résultat actuel : **60 tests, 5 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
+Résultat actuel : **79 tests, 7 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
 
 - `tests/validators/order.test.ts` : prénom nettoyé/limité, jeton, 30 lignes max, quantités 0/21/1,5, note 201, rejet des prix, panier vide.
 - `tests/validators/rating.test.ts` : notes 1–5, rejet de 0/6/4,5/"5", commentaire nettoyé, vide ou > 300, clés inconnues.
 - `tests/orders/transitions.test.ts` : les 25 paires de statuts, annulation impossible après `served`, résurrection impossible.
 - `tests/services/create-order-errors.test.ts` : chaque erreur `create_order` (jeton, nom, items, quantité, indisponibilité, débit) mappée vers le bon code HTTP et les 3 langues ; aucune fuite du message SQL ; vérification que seuls `menu_item_id` + `quantity` partent vers Postgres.
 - `tests/services/rating.test.ts` : mapping `order_not_found` / `order_not_served` / `already_rated` / `invalid_rating` / `invalid_comment`, arguments RPC exacts.
+- `tests/validators/service-request.test.ts` : types autorisés, jeton, rejet de `table_id` / `status` et de toute clé inconnue, identifiant de demande.
+- `tests/services/service-requests.test.ts` : mapping `invalid_table` / `invalid_service_type` / `service_rate_limited` (429 + `Retry-After`), lecture des demandes ouvertes avec numéro de table, rejet des types inconnus, mapping `not_staff` / `service_request_not_found`, arguments RPC exacts (jeton + type seulement).
 
 ## 7. Vérifier que les RLS ne sont pas contournées
 
@@ -234,6 +241,8 @@ Attendu : refus (401/403 ou policy violation).
 9. Après envoi, le suivi se met à jour toutes les 5 s ; après « servie », le polling s'arrête.
 10. Une fois « servie », saisir 1–5 étoiles et un commentaire → remerciement ; soumettre à nouveau → « déjà évaluée » ; avant « servie », l'API refuse (409).
 11. Couper le réseau pendant le suivi → message de reprise, aucune commande dupliquée.
+12. Appuyer sur « Appeler le serveur » → bouton passe à « Demande envoyée » ; réappuyer ne crée pas de doublon.
+13. Demander l'addition puis l'eau → deux demandes distinctes côté personnel ; la 6e demande en 10 minutes → 429 avec message clair.
 
 ### Cuisine / service
 
@@ -246,6 +255,10 @@ Attendu : refus (401/403 ou policy violation).
 7. Couper/relancer le Wi-Fi → badge « Reconnexion… », puis retour automatique.
 8. Se déconnecter → `/staff/login` ; accéder à `/staff` sans session → redirection login.
 9. Compte sans ligne `staff` → `/staff/access-denied`.
+10. Depuis une table, envoyer « Appeler le serveur » → le panneau « Demandes des tables » l'affiche sans rechargement dans deux navigateurs staff, avec compteur.
+11. Activer le son, envoyer une nouvelle demande → bip ; sans activation, aucun son (comportement navigateur attendu).
+12. Cliquer « Traitée » → la demande disparaît des deux boards ; `handled_by` contient l'UUID du compte.
+13. Vérifier avec la clé publishable que `/rest/v1/service_requests` renvoie 401/403, et que `request_service` avec un faux jeton échoue (`INVALID_TABLE`).
 
 ### Admin
 

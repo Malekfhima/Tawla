@@ -241,6 +241,49 @@ export type Database = {
         }
         Relationships: []
       }
+      service_requests: {
+        Row: {
+          created_at: string
+          handled_by: string | null
+          id: string
+          status: string
+          table_id: string
+          type: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          handled_by?: string | null
+          id?: string
+          status?: string
+          table_id: string
+          type: string
+        }
+        Update: {
+          created_at?: string
+          handled_by?: string | null
+          id?: string
+          status?: string
+          table_id?: string
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "service_requests_table_id_fkey"
+            columns: ["table_id"]
+            isOneToOne: false
+            referencedRelation: "tables"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_requests_handled_by_fkey"
+            columns: ["handled_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       staff: {
         Row: {
           role: string
@@ -311,10 +354,18 @@ export type Database = {
           restaurant_name: string
         }[]
       }
+      handle_service_request: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       order_status: { Args: { p_id: string }; Returns: string }
       order_tracking: { Args: { p_id: string }; Returns: Json }
+      request_service: {
+        Args: { p_token: string; p_type: string }
+        Returns: string
+      }
       submit_order_rating: {
         Args: { p_comment?: string; p_order_id: string; p_rating: number }
         Returns: undefined

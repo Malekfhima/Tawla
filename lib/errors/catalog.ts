@@ -59,6 +59,30 @@ export const ERROR_CATALOG = {
       en: "Too many orders sent. Please wait a minute and try again.",
     },
   },
+  INVALID_SERVICE_TYPE: {
+    status: 400,
+    messages: {
+      fr: "Ce type de demande n'est pas reconnu.",
+      ar: "نوع الطلب هذا غير معروف.",
+      en: "This request type is not recognized.",
+    },
+  },
+  SERVICE_RATE_LIMITED: {
+    status: 429,
+    messages: {
+      fr: "Trop de demandes envoyées. Patientez quelques minutes avant de réessayer.",
+      ar: "تم إرسال طلبات كثيرة. انتظر بضع دقائق ثم أعد المحاولة.",
+      en: "Too many requests sent. Please wait a few minutes and try again.",
+    },
+  },
+  SERVICE_REQUEST_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Cette demande a déjà été traitée ou n'existe plus.",
+      ar: "تمت معالجة هذا الطلب مسبقاً أو لم يعد موجوداً.",
+      en: "This request was already handled or no longer exists.",
+    },
+  },
   ORDER_NOT_FOUND: {
     status: 404,
     messages: {

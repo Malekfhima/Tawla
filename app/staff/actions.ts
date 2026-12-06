@@ -8,13 +8,18 @@ import {
   updateOrderItemReadySchema,
   updateOrderStatusSchema,
 } from "@/lib/validators/order";
+import { handleServiceRequestSchema } from "@/lib/validators/service-request";
 import {
   fetchOrderById,
   listActiveOrders,
   updateOrderItemReady,
   updateOrderStatus,
 } from "@/lib/services/orders";
-import type { ActiveOrderView } from "@/types/app";
+import {
+  handleServiceRequest,
+  listOpenServiceRequests,
+} from "@/lib/services/service-requests";
+import type { ActiveOrderView, ServiceRequestView } from "@/types/app";
 import { AppError } from "@/lib/errors/app-error";
 import { actionError, actionOk, type ActionResult } from "@/lib/action-result";
 
@@ -100,5 +105,42 @@ export async function fetchOrderAction(orderId: string): Promise<ActionResult<Ac
     return actionOk(await fetchOrderById(supabase, parsed.data));
   } catch (error) {
     return actionError(error, "staff.fetchOrderAction");
+  }
+}
+
+export async function handleServiceRequestAction(input: {
+  requestId: string;
+}): Promise<ActionResult> {
+  const parsed = handleServiceRequestSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(
+      new AppError("INVALID_INPUT", {
+        internalMessage: parsed.error.issues.map((issue) => issue.message).join("; "),
+      }),
+      "staff.handleServiceRequestAction",
+    );
+  }
+
+  try {
+    await requireStaffSession();
+    const supabase = await createClient();
+    await handleServiceRequest(supabase, parsed.data.requestId);
+    revalidatePath("/staff");
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "staff.handleServiceRequestAction");
+  }
+}
+
+export async function fetchServiceRequestsAction(): Promise<
+  ActionResult<ServiceRequestView[]>
+> {
+  try {
+    await requireStaffSession();
+    const supabase = await createClient();
+    return actionOk(await listOpenServiceRequests(supabase));
+  } catch (error) {
+    return actionError(error, "staff.fetchServiceRequestsAction");
   }
 }

@@ -58,6 +58,21 @@ export interface MenuView {
   categories: MenuCategoryView[];
 }
 
+export const SERVICE_REQUEST_TYPES = ["waiter", "bill", "water", "other"] as const;
+export type ServiceRequestType = (typeof SERVICE_REQUEST_TYPES)[number];
+
+export function isServiceRequestType(value: string): value is ServiceRequestType {
+  return (SERVICE_REQUEST_TYPES as readonly string[]).includes(value);
+}
+
+export interface ServiceRequestView {
+  id: string;
+  tableId: string;
+  tableNumber: number;
+  type: ServiceRequestType;
+  createdAt: string;
+}
+
 export interface OrderLineView {
   id: string;
   menuItemId: string;

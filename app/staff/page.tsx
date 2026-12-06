@@ -2,11 +2,13 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireStaffPage } from "@/lib/auth/session";
 import { listActiveOrders } from "@/lib/services/orders";
+import { listOpenServiceRequests } from "@/lib/services/service-requests";
 import { KitchenBoard } from "@/components/staff/KitchenBoard";
+import { ServiceRequestsPanel } from "@/components/staff/ServiceRequestsPanel";
 import { logoutAction } from "@/app/staff/login/actions";
 import { isAppError } from "@/lib/errors/app-error";
 import { logServerError } from "@/lib/logger";
-import type { ActiveOrderView } from "@/types/app";
+import type { ActiveOrderView, ServiceRequestView } from "@/types/app";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ export default async function StaffPage() {
   const session = await requireStaffPage("/staff");
 
   let initialOrders: ActiveOrderView[] = [];
+  let initialServiceRequests: ServiceRequestView[] = [];
   let loadError: string | null = null;
 
   try {
@@ -24,6 +27,14 @@ export default async function StaffPage() {
     loadError = isAppError(error)
       ? error.messages.fr
       : "Impossible de charger les commandes. Réessayez.";
+  }
+
+  try {
+    const supabase = await createClient();
+    initialServiceRequests = await listOpenServiceRequests(supabase);
+  } catch (error) {
+    // A failing service-request query must not hide the kitchen board.
+    logServerError("page.staff.serviceRequests", error);
   }
 
   return (
@@ -44,11 +55,14 @@ export default async function StaffPage() {
           {loadError}
         </p>
       ) : (
-        <KitchenBoard
-          initialOrders={initialOrders}
-          role={session.role}
-          displayName={session.user.email ?? "personnel"}
-        />
+        <>
+          <ServiceRequestsPanel initialRequests={initialServiceRequests} />
+          <KitchenBoard
+            initialOrders={initialOrders}
+            role={session.role}
+            displayName={session.user.email ?? "personnel"}
+          />
+        </>
       )}
     </main>
   );
