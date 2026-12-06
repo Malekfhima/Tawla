@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { fetchServiceRequestsAction } from "@/app/staff/actions";
 import type { ServiceRequestView } from "@/types/app";
 import type { RealtimeConnectionState } from "@/lib/hooks/useRealtimeOrders";
+
+/** Unique per hook instance, so several panels never share a channel. */
+let channelSequence = 0;
 
 interface UseRealtimeServiceRequestsResult {
   requests: ServiceRequestView[];
@@ -24,6 +27,8 @@ export function useRealtimeServiceRequests(
   const [requests, setRequests] = useState<ServiceRequestView[]>(initialRequests);
   const [connectionState, setConnectionState] =
     useState<RealtimeConnectionState>("connecting");
+  const instanceRef = useRef(0);
+  if (instanceRef.current === 0) instanceRef.current = ++channelSequence;
 
   const refresh = useCallback(async () => {
     const result = await fetchServiceRequestsAction();
@@ -53,7 +58,7 @@ export function useRealtimeServiceRequests(
       }
 
       const nextChannel = supabase
-        .channel(`staff-service-requests-${retryCount}`)
+        .channel(`staff-service-requests-${instanceRef.current}-${retryCount}`)
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "service_requests" },

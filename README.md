@@ -14,7 +14,9 @@ L'application de production occupe la racine du dépôt ; les maquettes HTML son
 │   ├── api/service-requests/route.ts      # POST appel serveur / addition / eau
 │   ├── staff/
 │   │   ├── login/{page.tsx,actions.ts}    # connexion / déconnexion
-│   │   ├── page.tsx                       # écran cuisine temps réel
+│   │   ├── page.tsx                       # aiguillage selon le rôle
+│   │   ├── cuisine/page.tsx               # espace cuisine (commandes)
+│   │   ├── serveur/page.tsx               # espace serveur (appels + à servir)
 │   │   ├── access-denied/page.tsx
 │   │   └── actions.ts                     # statuts, fetch temps réel
 │   ├── admin/
@@ -24,22 +26,23 @@ L'application de production occupe la racine du dépôt ; les maquettes HTML son
 │   │   ├── tables/page.tsx                # création + rotation des jetons
 │   │   ├── tables/[id]/qr/route.ts        # PNG du QR (auth admin)
 │   │   ├── qr/page.tsx                    # planche A6 imprimable
+│   │   ├── personnel/page.tsx             # comptes cuisine / serveur
 │   │   └── actions.ts                     # Server Actions admin
 ├── components/
 │   ├── client/{ClientMenu,OrderRating,ServiceRequestButtons}.tsx
-│   ├── staff/{KitchenBoard,ServiceRequestsPanel}.tsx
+│   ├── staff/{KitchenBoard,ServiceBoard,ServiceRequestsPanel,StaffHeader}.tsx
 │   └── admin/{ActionForm,PrintButton}.tsx
 ├── lib/
-│   ├── supabase/{client,server,middleware}.ts
-│   ├── auth/{roles,session}.ts
-│   ├── validators/{order,service-request,menu,auth}.ts
-│   ├── services/{menu,orders,service-requests,admin-menu,tables,stats,upload,restaurant,admin-guard}.ts
+│   ├── supabase/{client,server,middleware,service}.ts   # service.ts = clé secrète, serveur seulement
+│   ├── auth/{roles,session,permissions}.ts
+│   ├── validators/{order,service-request,menu,auth,staff}.ts
+│   ├── services/{menu,orders,service-requests,admin-menu,tables,stats,upload,restaurant,staff,admin-guard}.ts
 │   ├── orders/{transitions,group}.ts
 │   ├── errors/{catalog,app-error,map-supabase}.ts
 │   ├── hooks/{useRealtimeOrders,useRealtimeServiceRequests}.ts
 │   ├── http.ts, env.ts, rate-limit.ts, logger.ts, dates.ts, qr.ts, action-result.ts
 ├── types/{database,app}.ts
-├── tests/{validators,orders,services}/
+├── tests/{auth,validators,orders,services}/
 ├── supabase/migrations/*.sql              # ajouts seulement, aucun DROP de l'existant
 ├── proxy.ts                               # remplaçant de middleware.ts dans Next 16
 ├── next.config.ts                         # en-têtes de sécurité / CSP
@@ -92,6 +95,12 @@ Alternative sans CLI : exécuter les six fichiers dans le **SQL Editor** du dash
 
 ### Créer un compte personnel
 
+Depuis l'application : `/admin/personnel` → « Nouveau compte » (email, mot de passe provisoire, espace). Le compte Auth et sa ligne `staff` sont créés ensemble ; la personne se connecte ensuite sur `/staff/login` et arrive directement dans son espace. L'admin peut changer le rôle ou supprimer un compte ; les garde-fous empêchent d'effacer son propre compte et de retirer le dernier administrateur.
+
+Cette page a besoin de la clé secrète serveur dans les variables d'environnement (voir §3) : la clé publishable ne peut pas créer d'utilisateur Auth.
+
+Création manuelle (si la clé serveur n'est pas configurée) :
+
 1. Dashboard Supabase → Authentication → Users → Add user (email + mot de passe).
 2. Récupérer l'UUID du compte et l'insérer dans `staff` :
 
@@ -118,9 +127,10 @@ npm run db:types
 | `NEXT_PUBLIC_SUPABASE_URL` | navigateur + serveur | URL du projet Supabase |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | navigateur + serveur | clé publishable (ou anon) ; RLS s'applique toujours |
 | `SITE_URL` | **serveur uniquement** | origine publique utilisée pour construire `SITE_URL + /t/<token>` ; volontairement sans préfixe `NEXT_PUBLIC_` pour ne pas l'exposer au navigateur |
+| `SUPABASE_SECRET_KEY` | **serveur uniquement** | clé secrète Supabase (`sb_secret_…` ou ancienne `service_role`), utilisée **uniquement** par `/admin/personnel` pour créer/supprimer des comptes Auth. Sans elle, la page affiche un avertissement et le reste de l'application fonctionne normalement |
 | `SUPABASE_ACCESS_TOKEN` | CI uniquement (optionnel) | génération de types sans login interactif |
 
-Aucune clé `service_role` n'est utilisée, ni côté client, ni côté serveur. `.env.local` et `.env` sont ignorés par Git ; `.env.example` est versionné.
+La clé secrète contourne les RLS : elle n'est lue que dans `lib/supabase/service.ts`, jamais exposée au navigateur (pas de préfixe `NEXT_PUBLIC_`), et le module n'est importé que par des Server Actions protégées par `requireAdminClient`. Toutes les autres requêtes passent par la session utilisateur et les RLS. `.env.local` et `.env` sont ignorés par Git ; `.env.example` est versionné.
 
 ## 4. Comportements clés
 
@@ -149,6 +159,8 @@ Exemple de réponse d'erreur :
 
 ### Personnel
 
+- **Deux espaces séparés** : `/staff/cuisine` (commandes, plats prêts) et `/staff/serveur` (appels des tables, plats à porter, rappel de ce qui est en cuisine). `/staff` redirige chacun vers son espace ; l'admin peut ouvrir les deux.
+- **Permissions par rôle** (`lib/auth/permissions.ts`) : la cuisine peut `new → preparing → ready` et cocher les plats ; le serveur peut `ready → served` et annuler ; l'admin peut tout. Un rôle hors de son périmètre est refusé côté proxy (page) **et** côté Server Action (403 `FORBIDDEN`), même avec une requête forgée.
 - Auth Supabase email/mot de passe. `proxy.ts` rafraîchit la session et protège `/staff` et `/admin` ; le rôle est vérifié dans `staff` à chaque requête protégée.
 - Transitions autorisées : `new → preparing → ready → served`, annulation possible depuis `new`, `preparing` ou `ready` ; aucune transition depuis `served`/`cancelled`.
 - `useRealtimeOrders` : chargement initial via Server Action, abonnement Realtime `INSERT`/`UPDATE`, refetch ciblé (numéro de table + lignes), déduplication par id, reconnexion exponentielle (max 30 s), reprise sur `online`, nettoyage complet au démontage.
@@ -178,7 +190,7 @@ Exemple de réponse d'erreur :
 npm test
 ```
 
-Résultat actuel : **79 tests, 7 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
+Résultat actuel : **89 tests, 9 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
 
 - `tests/validators/order.test.ts` : prénom nettoyé/limité, jeton, 30 lignes max, quantités 0/21/1,5, note 201, rejet des prix, panier vide.
 - `tests/validators/rating.test.ts` : notes 1–5, rejet de 0/6/4,5/"5", commentaire nettoyé, vide ou > 300, clés inconnues.
@@ -186,6 +198,8 @@ Résultat actuel : **79 tests, 7 fichiers, tous verts**, et `tsc --noEmit` sans 
 - `tests/services/create-order-errors.test.ts` : chaque erreur `create_order` (jeton, nom, items, quantité, indisponibilité, débit) mappée vers le bon code HTTP et les 3 langues ; aucune fuite du message SQL ; vérification que seuls `menu_item_id` + `quantity` partent vers Postgres.
 - `tests/services/rating.test.ts` : mapping `order_not_found` / `order_not_served` / `already_rated` / `invalid_rating` / `invalid_comment`, arguments RPC exacts.
 - `tests/validators/service-request.test.ts` : types autorisés, jeton, rejet de `table_id` / `status` et de toute clé inconnue, identifiant de demande.
+- `tests/auth/permissions.test.ts` : espace attribué à chaque rôle, confinement des chemins (un serveur n'ouvre pas `/admin`), transitions autorisées par rôle, plats prêts et appels réservés au bon côté.
+- `tests/validators/staff.test.ts` : email normalisé, mot de passe ≥ 8, rôle connu, UUID obligatoire pour modifier ou supprimer.
 - `tests/services/service-requests.test.ts` : mapping `invalid_table` / `invalid_service_type` / `service_rate_limited` (429 + `Retry-After`), lecture des demandes ouvertes avec numéro de table, rejet des types inconnus, mapping `not_staff` / `service_request_not_found`, arguments RPC exacts (jeton + type seulement).
 
 ## 7. Vérifier que les RLS ne sont pas contournées
@@ -246,12 +260,13 @@ Attendu : refus (401/403 ou policy violation).
 
 ### Cuisine / service
 
-1. Se connecter avec `kitchen` → `/staff` ; avec `waiter` → `/staff`.
+1. Se connecter avec `kitchen` → `/staff/cuisine` ; avec `waiter` → `/staff/serveur` ; avec `admin` → `/admin`.
 2. Passer une commande client → elle apparaît sans rechargement, avec table, prénom, lignes, note et temps d'attente.
 3. `Commencer` → `Prête` → `Servie` : chaque transition se reflète en temps réel côté client.
 4. Annuler une commande `new`/`preparing`/`ready` → possible ; une commande `served` → bouton absent et action refusée (409).
 5. Tenter `served → preparing` via une action forgée → 409.
-6. Ouvrir `/staff` dans deux navigateurs → les deux boards se mettent à jour.
+6. Ouvrir `/staff/cuisine` et `/staff/serveur` dans deux navigateurs → les deux boards se mettent à jour.
+6 bis. Se connecter en `kitchen` puis ouvrir `/staff/serveur` → `/staff/access-denied` ; en `waiter`, ouvrir `/staff/cuisine` → idem ; les mêmes actions forgées renvoient 403.
 7. Couper/relancer le Wi-Fi → badge « Reconnexion… », puis retour automatique.
 8. Se déconnecter → `/staff/login` ; accéder à `/staff` sans session → redirection login.
 9. Compte sans ligne `staff` → `/staff/access-denied`.

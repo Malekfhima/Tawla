@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fetchStaffRole } from "@/lib/auth/roles";
 import { loginSchema, sanitizeNextPath } from "@/lib/validators/auth";
+import { canAccessPath, staffHomePath } from "@/lib/auth/permissions";
 import { logServerError } from "@/lib/logger";
 import { isPublicEnvConfigured } from "@/lib/env";
 
@@ -43,11 +44,11 @@ export async function loginAction(formData: FormData): Promise<void> {
     redirect("/staff/login?error=no_access");
   }
 
-  if (next && !(role !== "admin" && next.startsWith("/admin"))) {
+  if (next && canAccessPath(role, next)) {
     redirect(next);
   }
 
-  redirect(role === "admin" ? "/admin" : "/staff");
+  redirect(staffHomePath(role));
 }
 
 export async function logoutAction(): Promise<void> {

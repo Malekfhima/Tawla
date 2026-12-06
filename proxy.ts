@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { fetchStaffRole } from "@/lib/auth/roles";
+import { canAccessPath, staffHomePath } from "@/lib/auth/permissions";
 import { isPublicEnvConfigured } from "@/lib/env";
 
 /**
@@ -54,19 +55,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/staff/access-denied", request.url));
   }
 
-  if (isLogin) {
-    return NextResponse.redirect(
-      new URL(role === "admin" ? "/admin" : "/staff", request.url),
-    );
+  if (isLogin || isAccessDenied) {
+    return NextResponse.redirect(new URL(staffHomePath(role), request.url));
   }
 
-  if (isAccessDenied) {
-    return NextResponse.redirect(
-      new URL(role === "admin" ? "/admin" : "/staff", request.url),
-    );
-  }
-
-  if (isAdminArea && role !== "admin") {
+  // Each role is confined to its own space: a cook cannot open the floor board
+  // and a waiter cannot open the kitchen display.
+  if (!canAccessPath(role, pathname)) {
     return NextResponse.redirect(new URL("/staff/access-denied", request.url));
   }
 

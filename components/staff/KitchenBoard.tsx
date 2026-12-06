@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { groupOrdersByTable, formatMoney } from "@/lib/orders/group";
 import { nextStatus } from "@/lib/orders/transitions";
 import { useRealtimeOrders } from "@/lib/hooks/useRealtimeOrders";
+import { canMarkItemsReady, canSetOrderStatus } from "@/lib/auth/permissions";
 import {
   updateOrderItemReadyAction,
   updateOrderStatusAction,
@@ -47,10 +48,9 @@ function waitingLabel(createdAt: string, now: number): string {
 interface KitchenBoardProps {
   initialOrders: ActiveOrderView[];
   role: StaffRole;
-  displayName: string;
 }
 
-export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardProps) {
+export function KitchenBoard({ initialOrders, role }: KitchenBoardProps) {
   const { orders, connectionState, refresh } = useRealtimeOrders(initialOrders);
   const [now, setNow] = useState(() => Date.now());
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -65,6 +65,8 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
 
   const groups = groupOrdersByTable(orders);
   const activeCount = orders.length;
+  const mayTickItems = canMarkItemsReady(role);
+  const mayCancel = canSetOrderStatus(role, "cancelled");
 
   function toggleItemReady(line: OrderLineView) {
     setError(null);
@@ -104,13 +106,12 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
   }
 
   return (
-    <div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="kitchen-heading">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-brand-600">
-            Cuisine · {displayName}
-          </p>
-          <h1 className="text-2xl font-bold">Commandes en cours</h1>
+          <h2 id="kitchen-heading" className="text-xl font-bold">
+            Commandes en cours
+          </h2>
           <p className="text-sm text-stone-500">
             {activeCount} commande{activeCount > 1 ? "s" : ""} active
             {activeCount > 1 ? "s" : ""} · {groups.length} table
@@ -137,33 +138,33 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
           <button
             type="button"
             onClick={() => void refresh()}
-            className="rounded-lg border border-stone-300 px-3 py-1.5 font-semibold hover:bg-stone-100"
+            className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-3 font-semibold hover:bg-stone-100"
           >
             Rafraîchir
           </button>
           {role === "admin" && (
             <a
               href="/admin"
-              className="rounded-lg border border-stone-300 px-3 py-1.5 font-semibold hover:bg-stone-100"
+              className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-3 font-semibold hover:bg-stone-100"
             >
               Admin
             </a>
           )}
         </div>
-      </div>
+      </header>
 
       {error && (
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">
+        <p role="alert" className="mt-3 rounded-xl bg-red-50 p-4 text-sm text-red-800">
           {error}
         </p>
       )}
 
       {groups.length === 0 ? (
-        <p className="mt-10 rounded-2xl border border-dashed border-stone-300 p-10 text-center text-sm text-stone-500">
+        <p className="mt-3 text-sm text-stone-500">
           Aucune commande active. Les nouvelles commandes arrivent ici automatiquement.
         </p>
       ) : (
-        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {groups.map((group) => (
             <section
               key={group.tableId}
@@ -177,6 +178,7 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
               <div className="mt-3 space-y-3">
                 {group.orders.map((order) => {
                   const next = nextStatus(order.status);
+                  const canAdvance = next !== null && canSetOrderStatus(role, next);
                   return (
                     <article
                       key={order.id}
@@ -194,7 +196,7 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
 
                       <ul className="mt-2 space-y-1 text-sm">
                         {order.items.map((line) => {
-                          const itemLocked = isPending || order.status === "ready";
+                          const itemLocked = isPending || order.status === "ready" || !mayTickItems;
                           return (
                             <li key={line.id} className="flex items-center justify-between gap-2">
                               <span className={line.ready ? "text-stone-400 line-through" : ""}>
@@ -204,19 +206,21 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
                                 <span className="text-stone-500">
                                   {formatMoney(line.unitPrice * line.quantity)}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleItemReady(line)}
-                                  disabled={itemLocked || pendingItemId === line.id}
-                                  aria-pressed={line.ready}
-                                  className={`rounded px-1.5 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
-                                    line.ready
-                                      ? "bg-emerald-600 text-white"
-                                      : "border border-stone-300 text-stone-600 hover:bg-stone-100"
-                                  }`}
-                                >
-                                  {line.ready ? "✓ Prête" : "Prête ?"}
-                                </button>
+                                {mayTickItems && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleItemReady(line)}
+                                    disabled={itemLocked || pendingItemId === line.id}
+                                    aria-pressed={line.ready}
+                                    className={`rounded px-1.5 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
+                                      line.ready
+                                        ? "bg-emerald-600 text-white"
+                                        : "border border-stone-300 text-stone-600 hover:bg-stone-100"
+                                    }`}
+                                  >
+                                    {line.ready ? "✓ Prête" : "Prête ?"}
+                                  </button>
+                                )}
                               </span>
                             </li>
                           );
@@ -230,28 +234,30 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
                       )}
 
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {next && (
+                        {next && canAdvance && (
                           <button
                             type="button"
                             onClick={() => changeStatus(order, next)}
                             disabled={isPending || pendingId === order.id}
-                            className="flex-1 rounded-lg bg-brand-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                            className="min-h-11 flex-1 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                           >
                             {NEXT_LABEL[order.status]}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`Annuler la commande de ${order.personName} ?`)) {
-                              changeStatus(order, "cancelled");
-                            }
-                          }}
-                          disabled={isPending || pendingId === order.id}
-                          className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-600 disabled:opacity-50"
-                        >
-                          Annuler
-                        </button>
+                        {mayCancel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`Annuler la commande de ${order.personName} ?`)) {
+                                changeStatus(order, "cancelled");
+                              }
+                            }}
+                            disabled={isPending || pendingId === order.id}
+                            className="min-h-11 rounded-lg border border-stone-300 px-3 text-xs font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-50"
+                          >
+                            Annuler
+                          </button>
+                        )}
                       </div>
                     </article>
                   );
@@ -261,6 +267,6 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

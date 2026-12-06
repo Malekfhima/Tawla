@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/admin/menu", label: "Carte" },
   { href: "/admin/tables", label: "Tables" },
   { href: "/admin/qr", label: "QR codes" },
+  { href: "/admin/personnel", label: "Personnel" },
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -32,10 +33,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               </Link>
             ))}
             <Link
-              href="/staff"
+              href="/staff/cuisine"
               className="rounded-md px-3 py-1.5 text-stone-600 hover:bg-stone-100"
             >
               Cuisine
+            </Link>
+            <Link
+              href="/staff/serveur"
+              className="rounded-md px-3 py-1.5 text-stone-600 hover:bg-stone-100"
+            >
+              Service
             </Link>
           </nav>
           <div className="ms-auto flex items-center gap-3 text-xs text-stone-500">

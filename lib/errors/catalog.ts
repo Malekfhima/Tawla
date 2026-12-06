@@ -171,6 +171,38 @@ export const ERROR_CATALOG = {
       en: "This status transition is not allowed.",
     },
   },
+  SERVICE_KEY_MISSING: {
+    status: 500,
+    messages: {
+      fr: "Gestion des comptes indisponible : la clé serveur SUPABASE_SECRET_KEY n'est pas configurée.",
+      ar: "إدارة الحسابات غير متاحة: المفتاح الخادم SUPABASE_SECRET_KEY غير مهيأ.",
+      en: "Account management unavailable: the server key SUPABASE_SECRET_KEY is not configured.",
+    },
+  },
+  STAFF_EMAIL_EXISTS: {
+    status: 409,
+    messages: {
+      fr: "Un compte existe déjà avec cet email.",
+      ar: "يوجد حساب بهذا البريد الإلكتروني.",
+      en: "An account already exists with this email.",
+    },
+  },
+  STAFF_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Ce compte n'existe plus.",
+      ar: "هذا الحساب لم يعد موجوداً.",
+      en: "This account no longer exists.",
+    },
+  },
+  LAST_ADMIN: {
+    status: 409,
+    messages: {
+      fr: "Impossible de retirer le dernier administrateur.",
+      ar: "لا يمكن إزالة آخر مسؤول.",
+      en: "The last administrator cannot be removed.",
+    },
+  },
   FILE_TOO_LARGE: {
     status: 413,
     messages: {

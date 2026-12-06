@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fetchStaffRole } from "@/lib/auth/roles";
+import { canAccessSpace, type StaffSpace } from "@/lib/auth/permissions";
 import type { User } from "@supabase/supabase-js";
 import type { StaffRole } from "@/types/app";
 
@@ -46,6 +47,20 @@ export async function requireAdminPage(nextPath = "/admin"): Promise<StaffSessio
   const session = await requireStaffPage(nextPath);
 
   if (session.role !== "admin") {
+    redirect("/staff/access-denied");
+  }
+
+  return session;
+}
+
+/** Server Component guard for the kitchen or service space. */
+export async function requireSpacePage(
+  space: StaffSpace,
+  nextPath: string,
+): Promise<StaffSession> {
+  const session = await requireStaffPage(nextPath);
+
+  if (!canAccessSpace(session.role, space)) {
     redirect("/staff/access-denied");
   }
 

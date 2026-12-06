@@ -113,15 +113,10 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
   }
 
   return (
-    <section
-      aria-labelledby="service-requests-heading"
-      className={`mt-5 rounded-2xl border bg-white p-4 shadow-sm ${
-        requests.length > 0 ? "border-red-300" : "border-stone-200"
-      }`}
-    >
-      <header className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-labelledby="service-requests-heading">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h2 id="service-requests-heading" className="text-lg font-bold">
+          <h2 id="service-requests-heading" className="text-xl font-bold">
             Demandes des tables
           </h2>
           {requests.length > 0 && (
@@ -155,7 +150,7 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
             type="button"
             onClick={enableSound}
             aria-pressed={soundEnabled}
-            className={`min-h-11 rounded-lg border px-3 py-2 font-semibold ${
+            className={`inline-flex min-h-11 items-center rounded-lg border px-3 font-semibold ${
               soundEnabled
                 ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                 : "border-stone-300 hover:bg-stone-100"
@@ -167,7 +162,7 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
       </header>
 
       {error && (
-        <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">
+        <p role="alert" className="mt-3 rounded-xl bg-red-50 p-4 text-sm text-red-800">
           {error}
         </p>
       )}
@@ -177,9 +172,9 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
           Aucune demande en attente. Les appels des tables arrivent ici automatiquement.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-stone-100">
+        <ul className="mt-3 divide-y divide-stone-100 overflow-hidden rounded-2xl border border-red-200 bg-white shadow-sm">
           {requests.map((request) => (
-            <li key={request.id} className="flex flex-wrap items-center gap-3 py-2.5">
+            <li key={request.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <span aria-hidden="true" className="text-xl">
                 {TYPE_ICON[request.type]}
               </span>
@@ -193,7 +188,7 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
                 type="button"
                 onClick={() => markHandled(request)}
                 disabled={isPending || pendingId === request.id}
-                className="min-h-11 rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-50"
+                className="min-h-11 rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-50 hover:bg-brand-600"
               >
                 {pendingId === request.id ? "Traitement…" : "Traitée"}
               </button>

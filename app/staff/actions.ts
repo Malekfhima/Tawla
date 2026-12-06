@@ -22,12 +22,23 @@ import {
 import type { ActiveOrderView, ServiceRequestView } from "@/types/app";
 import { AppError } from "@/lib/errors/app-error";
 import { actionError, actionOk, type ActionResult } from "@/lib/action-result";
+import {
+  canHandleServiceRequests,
+  canMarkItemsReady,
+  canSetOrderStatus,
+} from "@/lib/auth/permissions";
 
 async function requireStaffSession() {
   const { user, role } = await getStaffSession();
   if (!user) throw new AppError("UNAUTHORIZED");
   if (!role) throw new AppError("FORBIDDEN");
   return { user, role };
+}
+
+/** Both spaces read the same tables, so both must be revalidated. */
+function revalidateStaffSpaces(): void {
+  revalidatePath("/staff/cuisine");
+  revalidatePath("/staff/serveur");
 }
 
 export async function updateOrderStatusAction(input: {
@@ -46,10 +57,19 @@ export async function updateOrderStatusAction(input: {
   }
 
   try {
-    await requireStaffSession();
+    const { role } = await requireStaffSession();
+
+    // The database re-checks the transition; this rejects a role acting outside
+    // its job (e.g. a cook serving an order) even though RLS would allow it.
+    if (!canSetOrderStatus(role, parsed.data.status)) {
+      throw new AppError("FORBIDDEN", {
+        internalMessage: `Role ${role} cannot set status ${parsed.data.status}`,
+      });
+    }
+
     const supabase = await createClient();
     await updateOrderStatus(supabase, parsed.data.orderId, parsed.data.status);
-    revalidatePath("/staff");
+    revalidateStaffSpaces();
     return actionOk(undefined);
   } catch (error) {
     return actionError(error, "staff.updateOrderStatusAction");
@@ -72,10 +92,17 @@ export async function updateOrderItemReadyAction(input: {
   }
 
   try {
-    await requireStaffSession();
+    const { role } = await requireStaffSession();
+
+    if (!canMarkItemsReady(role)) {
+      throw new AppError("FORBIDDEN", {
+        internalMessage: `Role ${role} cannot mark dishes ready`,
+      });
+    }
+
     const supabase = await createClient();
     await updateOrderItemReady(supabase, parsed.data.orderItemId, parsed.data.ready);
-    revalidatePath("/staff");
+    revalidateStaffSpaces();
     return actionOk(undefined);
   } catch (error) {
     return actionError(error, "staff.updateOrderItemReadyAction");
@@ -123,10 +150,17 @@ export async function handleServiceRequestAction(input: {
   }
 
   try {
-    await requireStaffSession();
+    const { role } = await requireStaffSession();
+
+    if (!canHandleServiceRequests(role)) {
+      throw new AppError("FORBIDDEN", {
+        internalMessage: `Role ${role} cannot handle table calls`,
+      });
+    }
+
     const supabase = await createClient();
     await handleServiceRequest(supabase, parsed.data.requestId);
-    revalidatePath("/staff");
+    revalidateStaffSpaces();
     return actionOk(undefined);
   } catch (error) {
     return actionError(error, "staff.handleServiceRequestAction");

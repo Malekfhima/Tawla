@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -10,6 +10,9 @@ import {
 import type { ActiveOrderView } from "@/types/app";
 
 export type RealtimeConnectionState = "connecting" | "connected" | "reconnecting";
+
+/** Two boards may live on the same page: each hook instance needs its own channel. */
+let channelSequence = 0;
 
 interface UseRealtimeOrdersResult {
   orders: ActiveOrderView[];
@@ -29,6 +32,8 @@ interface UseRealtimeOrdersResult {
 export function useRealtimeOrders(initialOrders: ActiveOrderView[]): UseRealtimeOrdersResult {
   const [orders, setOrders] = useState<ActiveOrderView[]>(initialOrders);
   const [connectionState, setConnectionState] = useState<RealtimeConnectionState>("connecting");
+  const instanceRef = useRef(0);
+  if (instanceRef.current === 0) instanceRef.current = ++channelSequence;
 
   const upsert = useCallback((order: ActiveOrderView) => {
     setOrders((current) => {
@@ -86,7 +91,7 @@ export function useRealtimeOrders(initialOrders: ActiveOrderView[]): UseRealtime
       }
 
       const nextChannel = supabase
-        .channel(`staff-orders-${retryCount}`)
+        .channel(`staff-orders-${instanceRef.current}-${retryCount}`)
         .on(
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "orders" },
