@@ -26,6 +26,12 @@ export function isActiveOrderStatus(value: string): value is ActiveOrderStatus {
   return (ACTIVE_ORDER_STATUSES as readonly string[]).includes(value);
 }
 
+export interface MenuImageVariants {
+  thumb: string;
+  card: string;
+  full: string;
+}
+
 export interface MenuItemView {
   id: string;
   categoryId: string;
@@ -33,6 +39,8 @@ export interface MenuItemView {
   description: string | null;
   price: number;
   imageUrl: string | null;
+  imageVariants: MenuImageVariants | null;
+  imageBlur: string | null;
   available: boolean;
   position: number;
 }
@@ -65,12 +73,43 @@ export function isServiceRequestType(value: string): value is ServiceRequestType
   return (SERVICE_REQUEST_TYPES as readonly string[]).includes(value);
 }
 
+export const PAYMENT_METHODS = ["cash", "card"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export function isPaymentMethod(value: string): value is PaymentMethod {
+  return (PAYMENT_METHODS as readonly string[]).includes(value);
+}
+
 export interface ServiceRequestView {
   id: string;
   tableId: string;
   tableNumber: number;
   type: ServiceRequestType;
+  paymentMethod: PaymentMethod | null;
   createdAt: string;
+}
+
+export interface TableOrderItemView {
+  name: string;
+  quantity: number;
+  ready: boolean;
+  shared: boolean;
+}
+
+export interface TableOrderView {
+  id: string;
+  code: string | null;
+  personName: string;
+  status: ActiveOrderStatus;
+  total: number;
+  createdAt: string;
+  items: TableOrderItemView[];
+}
+
+export interface TableOrdersView {
+  tableNumber: number;
+  orders: TableOrderView[];
+  total: number;
 }
 
 export interface OrderLineView {
@@ -87,18 +126,25 @@ export interface TrackingItemView {
   name: string;
   quantity: number;
   ready: boolean;
+  shared: boolean;
 }
 
 export interface OrderTrackingView {
+  code: string | null;
   status: OrderStatus;
+  personName: string;
+  total: number;
+  etaMinutes: number;
   items: TrackingItemView[];
 }
 
 export interface ActiveOrderView {
   id: string;
+  code: string | null;
   tableId: string;
   tableNumber: number;
   personName: string;
+  createdBy: string | null;
   status: ActiveOrderStatus;
   total: number;
   note: string | null;

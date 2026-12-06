@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
-import type { Tables } from "@/types/app";
+import type { MenuImageVariants, Tables } from "@/types/app";
 import type { CategoryInput, MenuItemInput } from "@/lib/validators/menu";
 import { AppError } from "@/lib/errors/app-error";
 import { logServerError } from "@/lib/logger";
@@ -9,6 +9,21 @@ import { getPrimaryRestaurant, type Restaurant } from "@/lib/services/restaurant
 export type CategoryRow = Tables<"categories">;
 export type MenuItemRow = Tables<"menu_items">;
 export type AdminCategory = CategoryRow & { items: MenuItemRow[] };
+
+/** Result of the server-side upload, ready to persist on menu_items. */
+export interface MenuImagePayload {
+  url: string;
+  variants: MenuImageVariants;
+  blur: string;
+}
+
+function imageColumns(image: MenuImagePayload | null) {
+  return {
+    image_url: image?.url ?? null,
+    image_variants: image ? { ...image.variants } : null,
+    image_blur: image?.blur ?? null,
+  };
+}
 
 export interface AdminMenu {
   restaurant: Restaurant;
@@ -164,12 +179,12 @@ export async function moveCategory(
 export async function createMenuItem(
   supabase: SupabaseClient<Database>,
   input: MenuItemInput,
-  imageUrl: string | null,
+  image: MenuImagePayload | null,
 ): Promise<string> {
   const position = await nextItemPosition(supabase, input.category_id);
   const { data, error } = await supabase
     .from("menu_items")
-    .insert({ ...input, position, image_url: imageUrl, available: true })
+    .insert({ ...input, position, ...imageColumns(image), available: true })
     .select("id")
     .single();
 
@@ -181,22 +196,72 @@ export async function createMenuItem(
   return data.id;
 }
 
+/**
+ * `image` omitted keeps the current picture, `null` removes it, a payload
+ * replaces it (the caller deletes the previous files).
+ */
 export async function updateMenuItem(
   supabase: SupabaseClient<Database>,
   itemId: string,
   input: MenuItemInput,
-  imageUrl?: string,
+  image?: MenuImagePayload | null,
 ): Promise<void> {
   const { error } = await supabase
     .from("menu_items")
     .update({
       ...input,
-      ...(imageUrl ? { image_url: imageUrl } : {}),
+      ...(image === undefined ? {} : imageColumns(image)),
     })
     .eq("id", itemId);
 
   if (error) {
     logServerError("admin-menu.updateMenuItem", error);
+    throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
+  }
+}
+
+/** Existing image URLs of an item, used before replacing or clearing them. */
+export async function getMenuItemImageUrls(
+  supabase: SupabaseClient<Database>,
+  itemId: string,
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("menu_items")
+    .select("image_url, image_variants")
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
+  }
+
+  if (!data) return [];
+
+  const variants = data.image_variants;
+  const urls = new Set<string>();
+  if (data.image_url) urls.add(data.image_url);
+
+  if (variants && typeof variants === "object" && !Array.isArray(variants)) {
+    for (const value of Object.values(variants)) {
+      if (typeof value === "string") urls.add(value);
+    }
+  }
+
+  return [...urls];
+}
+
+/** Removes the picture reference; the caller deletes the stored files. */
+export async function clearMenuItemImage(
+  supabase: SupabaseClient<Database>,
+  itemId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("menu_items")
+    .update(imageColumns(null))
+    .eq("id", itemId);
+
+  if (error) {
+    logServerError("admin-menu.clearMenuItemImage", error);
     throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
   }
 }

@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { requireSpacePage } from "@/lib/auth/session";
 import { listActiveOrders } from "@/lib/services/orders";
 import { listOpenServiceRequests } from "@/lib/services/service-requests";
+import { getStaffMenu, type StaffMenuCategoryView } from "@/lib/services/menu";
+import { listTableNumbers, type TableNumberView } from "@/lib/services/tables";
 import { ServiceBoard } from "@/components/staff/ServiceBoard";
 import { StaffHeader } from "@/components/staff/StaffHeader";
 import { isAppError } from "@/lib/errors/app-error";
@@ -15,6 +17,8 @@ export default async function ServicePage() {
 
   let initialOrders: ActiveOrderView[] = [];
   let initialRequests: ServiceRequestView[] = [];
+  let tables: TableNumberView[] = [];
+  let menu: StaffMenuCategoryView[] = [];
   let loadError: string | null = null;
 
   try {
@@ -35,6 +39,17 @@ export default async function ServicePage() {
     logServerError("page.staff.service.requests", error);
   }
 
+  try {
+    const supabase = await createClient();
+    tables = await listTableNumbers(supabase);
+    menu = await getStaffMenu(supabase);
+  } catch (error) {
+    // Without the menu the assisted-order form is hidden, the rest still works.
+    logServerError("page.staff.service.composer", error);
+    tables = [];
+    menu = [];
+  }
+
   return (
     <main className="mx-auto min-h-dvh w-full max-w-6xl px-4 py-6">
       <StaffHeader
@@ -53,6 +68,8 @@ export default async function ServicePage() {
           initialOrders={initialOrders}
           initialRequests={initialRequests}
           role={session.role}
+          tables={tables}
+          menu={menu}
         />
       )}
     </main>

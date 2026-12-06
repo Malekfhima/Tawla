@@ -171,6 +171,38 @@ export const ERROR_CATALOG = {
       en: "This status transition is not allowed.",
     },
   },
+  ORDER_NOT_CANCELLABLE: {
+    status: 409,
+    messages: {
+      fr: "Cette commande ne peut plus être annulée : la cuisine l'a déjà prise en charge. Appelez un serveur.",
+      ar: "لم يعد من الممكن إلغاء هذا الطلب: المطبخ بدأ تحضيره. يرجى نداء النادل.",
+      en: "This order can no longer be cancelled: the kitchen already started it. Please call a waiter.",
+    },
+  },
+  ORDER_NOT_EDITABLE: {
+    status: 409,
+    messages: {
+      fr: "Cette commande ne peut plus être modifiée : la cuisine l'a déjà prise en charge.",
+      ar: "لم يعد من الممكن تعديل هذا الطلب: المطبخ بدأ تحضيره.",
+      en: "This order can no longer be edited: the kitchen already started it.",
+    },
+  },
+  INVALID_REASON: {
+    status: 400,
+    messages: {
+      fr: "Indiquez un motif d'annulation (3 à 200 caractères).",
+      ar: "أدخل سبباً للإلغاء (من 3 إلى 200 حرف).",
+      en: "Enter a cancellation reason (3 to 200 characters).",
+    },
+  },
+  INVALID_PAYMENT_METHOD: {
+    status: 400,
+    messages: {
+      fr: "Choisissez un mode de paiement : espèces ou carte.",
+      ar: "اختر طريقة الدفع: نقداً أو بالبطاقة.",
+      en: "Choose a payment method: cash or card.",
+    },
+  },
   SERVICE_KEY_MISSING: {
     status: 500,
     messages: {

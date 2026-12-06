@@ -3,14 +3,16 @@
 import { useEffect, useState, useTransition } from "react";
 import { formatMoney } from "@/lib/orders/group";
 import { useRealtimeOrders } from "@/lib/hooks/useRealtimeOrders";
-import { updateOrderStatusAction } from "@/app/staff/actions";
+import { cancelOrderAction, updateOrderStatusAction } from "@/app/staff/actions";
 import { ServiceRequestsPanel } from "@/components/staff/ServiceRequestsPanel";
+import { StaffOrderComposer } from "@/components/staff/StaffOrderComposer";
 import { canSetOrderStatus } from "@/lib/auth/permissions";
 import type {
   ActiveOrderView,
   ServiceRequestView,
   StaffRole,
 } from "@/types/app";
+import type { ComposerCategory, ComposerTable } from "@/components/staff/StaffOrderComposer";
 
 const STATUS_LABEL: Record<string, string> = {
   new: "Nouvelle",
@@ -24,20 +26,32 @@ function waitingLabel(createdAt: string, now: number): string {
 }
 
 function itemsSummary(order: ActiveOrderView): string {
-  return order.items.map((line) => `${line.quantity}× ${line.name}`).join(", ");
+  return order.items
+    .map((line) => `${line.quantity}× ${line.name}${line.ready ? " ✓" : ""}`)
+    .join(", ");
 }
 
 interface ServiceBoardProps {
   initialOrders: ActiveOrderView[];
   initialRequests: ServiceRequestView[];
   role: StaffRole;
+  tables: ComposerTable[];
+  menu: ComposerCategory[];
 }
 
-/** Waiter space: table calls and dishes waiting to be carried to the table. */
-export function ServiceBoard({ initialOrders, initialRequests, role }: ServiceBoardProps) {
+/** Waiter space: table calls, dishes to carry and assisted ordering. */
+export function ServiceBoard({
+  initialOrders,
+  initialRequests,
+  role,
+  tables,
+  menu,
+}: ServiceBoardProps) {
   const { orders, connectionState, refresh } = useRealtimeOrders(initialOrders);
   const [now, setNow] = useState(() => Date.now());
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -47,18 +61,20 @@ export function ServiceBoard({ initialOrders, initialRequests, role }: ServiceBo
   }, []);
 
   const readyOrders = orders.filter((order) => order.status === "ready");
-  const preparingOrders = orders.filter(
+  const kitchenOrders = orders.filter(
     (order) => order.status === "new" || order.status === "preparing",
   );
   const canServe = canSetOrderStatus(role, "served");
   const canCancel = canSetOrderStatus(role, "cancelled");
+  // Taking and cancelling orders are both floor-staff actions.
+  const canTakeOrders = canCancel;
 
-  function changeStatus(order: ActiveOrderView, status: "served" | "cancelled") {
+  function markServed(order: ActiveOrderView) {
     setError(null);
     setPendingId(order.id);
 
     startTransition(async () => {
-      const result = await updateOrderStatusAction({ orderId: order.id, status });
+      const result = await updateOrderStatusAction({ orderId: order.id, status: "served" });
       setPendingId(null);
 
       if (!result.ok) {
@@ -70,9 +86,39 @@ export function ServiceBoard({ initialOrders, initialRequests, role }: ServiceBo
     });
   }
 
+  function confirmCancel(order: ActiveOrderView) {
+    setError(null);
+
+    startTransition(async () => {
+      const result = await cancelOrderAction({ orderId: order.id, reason });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+
+      setCancelTarget(null);
+      setReason("");
+      await refresh();
+    });
+  }
+
   return (
     <div className="space-y-8">
       <ServiceRequestsPanel initialRequests={initialRequests} />
+
+      {canTakeOrders && tables.length > 0 && menu.length > 0 && (
+        <details className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm">
+          <summary className="cursor-pointer font-bold text-brand-800">
+            Prendre la commande d&apos;une table
+          </summary>
+          <p className="mt-1 text-xs text-stone-500">
+            Pour un client qui préfère commander avec vous. Les prix sont calculés par la caisse.
+          </p>
+          <div className="mt-3">
+            <StaffOrderComposer tables={tables} menu={menu} />
+          </div>
+        </details>
+      )}
 
       <section aria-labelledby="ready-heading">
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -125,45 +171,71 @@ export function ServiceBoard({ initialOrders, initialRequests, role }: ServiceBo
         ) : (
           <ul className="mt-3 divide-y divide-stone-100 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
             {readyOrders.map((order) => (
-              <li key={order.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">
-                    Table {order.tableNumber} · {order.personName}
+              <li key={order.id} className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">
+                      Table {order.tableNumber} · {order.personName}
+                      {order.code && (
+                        <span className="ms-2 rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-semibold text-stone-600">
+                          {order.code}
+                        </span>
+                      )}
+                      {order.createdBy && (
+                        <span className="ms-2 text-[11px] font-normal text-brand-700">
+                          saisie par le serveur
+                        </span>
+                      )}
+                    </span>
+                    <span className="block truncate text-xs text-stone-500">
+                      {itemsSummary(order)} · {formatMoney(order.total)} ·{" "}
+                      {waitingLabel(order.createdAt, now)}
+                    </span>
+                    {order.note && (
+                      <span className="mt-1 block text-xs text-amber-900">
+                        Note : {order.note}
+                      </span>
+                    )}
                   </span>
-                  <span className="block truncate text-xs text-stone-500">
-                    {itemsSummary(order)} · {formatMoney(order.total)} ·{" "}
-                    {waitingLabel(order.createdAt, now)}
+                  <span className="flex items-center gap-2">
+                    {canCancel && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelTarget(order.id);
+                          setReason("");
+                        }}
+                        disabled={isPending || pendingId === order.id}
+                        className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-3 text-sm font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-50"
+                      >
+                        Annuler
+                      </button>
+                    )}
+                    {canServe && (
+                      <button
+                        type="button"
+                        onClick={() => markServed(order)}
+                        disabled={isPending || pendingId === order.id}
+                        className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                      >
+                        {pendingId === order.id ? "Traitement…" : "Servie"}
+                      </button>
+                    )}
                   </span>
-                  {order.note && (
-                    <span className="mt-1 block text-xs text-amber-900">Note : {order.note}</span>
-                  )}
-                </span>
-                <span className="flex items-center gap-2">
-                  {canCancel && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`Annuler la commande de ${order.personName} ?`)) {
-                          changeStatus(order, "cancelled");
-                        }
-                      }}
-                      disabled={isPending || pendingId === order.id}
-                      className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-3 text-sm font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-50"
-                    >
-                      Annuler
-                    </button>
-                  )}
-                  {canServe && (
-                    <button
-                      type="button"
-                      onClick={() => changeStatus(order, "served")}
-                      disabled={isPending || pendingId === order.id}
-                      className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
-                    >
-                      {pendingId === order.id ? "Traitement…" : "Servie"}
-                    </button>
-                  )}
-                </span>
+                </div>
+
+                {cancelTarget === order.id && (
+                  <CancelReason
+                    reason={reason}
+                    onReason={setReason}
+                    pending={isPending}
+                    onConfirm={() => confirmCancel(order)}
+                    onClose={() => {
+                      setCancelTarget(null);
+                      setReason("");
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -174,33 +246,143 @@ export function ServiceBoard({ initialOrders, initialRequests, role }: ServiceBo
         <h2 id="preparing-heading" className="text-xl font-bold">
           En cuisine
         </h2>
-        <p className="text-sm text-stone-500">
-          Pour répondre aux clients sur les délais.
-        </p>
+        <p className="text-sm text-stone-500">Pour répondre aux clients sur les délais.</p>
 
-        {preparingOrders.length === 0 ? (
+        {kitchenOrders.length === 0 ? (
           <p className="mt-3 text-sm text-stone-500">Aucune commande en préparation.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-            {preparingOrders.map((order) => (
-              <li key={order.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">
-                    Table {order.tableNumber} · {order.personName}
+          <ul className="mt-3 space-y-3">
+            {kitchenOrders.map((order) => (
+              <li
+                key={order.id}
+                className="rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-sm"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">
+                      Table {order.tableNumber} · {order.personName}
+                      {order.code && (
+                        <span className="ms-2 rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-semibold text-stone-600">
+                          {order.code}
+                        </span>
+                      )}
+                      {order.createdBy && (
+                        <span className="ms-2 text-[11px] font-normal text-brand-700">
+                          saisie par le serveur
+                        </span>
+                      )}
+                    </span>
+                    <span className="block truncate text-xs text-stone-500">
+                      {itemsSummary(order)}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-stone-500">
-                    {itemsSummary(order)}
+                  <span className="text-xs font-semibold text-stone-600">
+                    {STATUS_LABEL[order.status] ?? order.status} ·{" "}
+                    {waitingLabel(order.createdAt, now)}
                   </span>
-                </span>
-                <span className="text-xs font-semibold text-stone-600">
-                  {STATUS_LABEL[order.status] ?? order.status} ·{" "}
-                  {waitingLabel(order.createdAt, now)}
-                </span>
+                </div>
+
+                {order.status === "new" && canTakeOrders && tables.length > 0 && menu.length > 0 && (
+                  <details className="mt-2 rounded-lg bg-stone-50 p-2">
+                    <summary className="cursor-pointer text-xs font-semibold text-brand-700">
+                      Modifier avant préparation
+                    </summary>
+                    <div className="mt-2">
+                      <StaffOrderComposer
+                        tables={tables}
+                        menu={menu}
+                        initial={{
+                          orderId: order.id,
+                          tableId: order.tableId,
+                          personName: order.personName,
+                          note: order.note,
+                          lines: order.items.map((line) => ({
+                            menuItemId: line.menuItemId,
+                            quantity: line.quantity,
+                          })),
+                        }}
+                      />
+                    </div>
+                  </details>
+                )}
+
+                {order.status === "new" && canCancel && cancelTarget !== order.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancelTarget(order.id);
+                      setReason("");
+                    }}
+                    className="mt-2 min-h-11 rounded-lg border border-stone-300 px-3 text-xs font-semibold text-stone-600 hover:bg-stone-100"
+                  >
+                    Annuler avec un motif
+                  </button>
+                )}
+
+                {cancelTarget === order.id && (
+                  <CancelReason
+                    reason={reason}
+                    onReason={setReason}
+                    pending={isPending}
+                    onConfirm={() => confirmCancel(order)}
+                    onClose={() => {
+                      setCancelTarget(null);
+                      setReason("");
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Reason is mandatory (and audited in order_events), so no window.confirm. */
+function CancelReason({
+  reason,
+  onReason,
+  pending,
+  onConfirm,
+  onClose,
+}: {
+  reason: string;
+  onReason: (value: string) => void;
+  pending: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="mt-2 rounded-lg border border-stone-300 bg-stone-50 p-3">
+      <label className="block text-xs font-semibold text-stone-700">
+        Motif d&apos;annulation (obligatoire, conservé au journal)
+        <input
+          value={reason}
+          onChange={(event) => onReason(event.target.value)}
+          maxLength={200}
+          placeholder="Ex. client parti, plat en rupture…"
+          className="mt-1 min-h-11 w-full rounded-lg border border-stone-300 px-3 text-sm"
+        />
+      </label>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={pending || reason.trim().length < 3}
+          className="min-h-11 rounded-lg bg-red-700 px-3 text-xs font-semibold text-white disabled:opacity-50"
+        >
+          {pending ? "Annulation…" : "Confirmer l'annulation"}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-11 rounded-lg border border-stone-300 px-3 text-xs font-semibold text-stone-600"
+        >
+          Retour
+        </button>
+      </div>
     </div>
   );
 }

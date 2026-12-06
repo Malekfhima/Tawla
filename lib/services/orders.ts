@@ -5,22 +5,37 @@ import type {
   OrderLineView,
   OrderStatus,
   OrderTrackingView,
+  TableOrderItemView,
+  TableOrderView,
+  TableOrdersView,
   TrackingItemView,
 } from "@/types/app";
 import { isActiveOrderStatus, isOrderStatus } from "@/types/app";
-import type { CreateOrderInput, OrderRatingInput } from "@/lib/validators/order";
+import type {
+  CancelOrderInput,
+  CreateOrderInput,
+  OrderRatingInput,
+  StaffCancelOrderInput,
+  StaffOrderInput,
+  StaffUpdateOrderInput,
+} from "@/lib/validators/order";
 import { AppError } from "@/lib/errors/app-error";
-import { mapCreateOrderError, mapSubmitOrderRatingError } from "@/lib/errors/map-supabase";
+import {
+  mapCreateOrderError,
+  mapOrderActionError,
+  mapSubmitOrderRatingError,
+} from "@/lib/errors/map-supabase";
 import { assertTransition } from "@/lib/orders/transitions";
 import { logServerError } from "@/lib/logger";
 
 const ACTIVE_STATUSES = ["new", "preparing", "ready"] as const;
 
 const ORDER_SELECT =
-  "id, table_id, person_name, status, total, note, created_at, ready_at, order_items(id, menu_item_id, name, unit_price, quantity, ready), tables(number)";
+  "id, code, table_id, person_name, status, total, note, created_at, ready_at, created_by, order_items(id, menu_item_id, name, unit_price, quantity, ready), tables(number)";
 
 type OrderRow = {
   id: string;
+  code: string | null;
   table_id: string;
   person_name: string;
   status: string;
@@ -28,6 +43,7 @@ type OrderRow = {
   note: string | null;
   created_at: string;
   ready_at: string | null;
+  created_by: string | null;
   order_items: OrderLineRow[];
   tables: { number: number } | null;
 };
@@ -62,9 +78,11 @@ function toActiveOrder(row: OrderRow): ActiveOrderView | null {
 
   return {
     id: row.id,
+    code: row.code,
     tableId: row.table_id,
     tableNumber: row.tables.number,
     personName: row.person_name,
+    createdBy: row.created_by,
     status: row.status,
     total: Number(row.total),
     note: row.note,
@@ -90,6 +108,7 @@ export async function createOrder(
     p_items: input.items.map((item) => ({
       menu_item_id: item.menu_item_id,
       quantity: item.quantity,
+      shared: item.shared ?? false,
     })),
     // The generated type declares p_note as string; create_order normalizes "" to null.
     p_note: input.note ?? "",
@@ -135,7 +154,25 @@ function toTrackingItem(raw: unknown): TrackingItemView | null {
   ) {
     return null;
   }
-  return { id: item.id, name: item.name, quantity: item.quantity, ready: item.ready };
+  return {
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+    ready: item.ready,
+    shared: item.shared === true,
+  };
+}
+
+function toTableOrderItem(raw: unknown): TableOrderItemView | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.name !== "string" || typeof item.quantity !== "number") return null;
+  return {
+    name: item.name,
+    quantity: item.quantity,
+    ready: item.ready === true,
+    shared: item.shared === true,
+  };
 }
 
 /** Public tracking by unguessable order UUID: status + per-dish readiness. */
@@ -169,7 +206,19 @@ export async function getOrderTracking(
         .filter((item): item is TrackingItemView => item !== null)
     : [];
 
-  return { status: tracking.status, items };
+  const etaMinutes =
+    typeof tracking.etaMinutes === "number" && Number.isFinite(tracking.etaMinutes)
+      ? Math.max(1, Math.round(tracking.etaMinutes))
+      : 12;
+
+  return {
+    code: typeof tracking.code === "string" ? tracking.code : null,
+    status: tracking.status,
+    personName: typeof tracking.personName === "string" ? tracking.personName : "",
+    total: typeof tracking.total === "number" ? tracking.total : 0,
+    etaMinutes,
+    items,
+  };
 }
 
 /** Staff-only active orders (RLS denies this to anonymous clients). */
@@ -317,4 +366,152 @@ export async function updateOrderItemReady(
     logServerError("orders.updateOrderItemReady.update", updateError, { orderItemId });
     throw new AppError("INTERNAL_ERROR", { internalMessage: updateError.message });
   }
+}
+
+function itemsPayload(items: CreateOrderInput["items"]): Array<{
+  menu_item_id: string;
+  quantity: number;
+  shared: boolean;
+}> {
+  return items.map((item) => ({
+    menu_item_id: item.menu_item_id,
+    quantity: item.quantity,
+    shared: item.shared ?? false,
+  }));
+}
+
+/**
+ * Guest cancellation through the security-definer function: it checks the
+ * token's table owns the order and that it is still `new`.
+ */
+export async function cancelMyOrder(
+  supabase: SupabaseClient<Database>,
+  input: CancelOrderInput,
+): Promise<void> {
+  const { error } = await supabase.rpc("cancel_my_order", {
+    p_token: input.token,
+    p_order_id: input.orderId,
+  });
+
+  if (error) {
+    throw mapOrderActionError("orders.cancelMyOrder", error.message);
+  }
+}
+
+/** Staff cancellation, reason required by the SQL function. */
+export async function cancelStaffOrder(
+  supabase: SupabaseClient<Database>,
+  input: StaffCancelOrderInput,
+): Promise<void> {
+  const { error } = await supabase.rpc("staff_cancel_order", {
+    p_id: input.orderId,
+    p_reason: input.reason,
+  });
+
+  if (error) {
+    throw mapOrderActionError("orders.cancelStaffOrder", error.message);
+  }
+}
+
+/** Staff-assisted order for a table. Prices are computed by Postgres. */
+export async function createStaffOrder(
+  supabase: SupabaseClient<Database>,
+  input: StaffOrderInput,
+): Promise<string> {
+  const { data, error } = await supabase.rpc("create_order_staff", {
+    p_table_id: input.tableId,
+    p_person: input.person,
+    p_items: itemsPayload(input.items),
+    p_note: input.note ?? "",
+  });
+
+  if (error) {
+    throw mapOrderActionError("orders.createStaffOrder", error.message);
+  }
+
+  if (typeof data !== "string" || data.length === 0) {
+    throw new AppError("INTERNAL_ERROR", {
+      internalMessage: "create_order_staff returned no order id",
+    });
+  }
+
+  return data;
+}
+
+/** Staff edition before preparation: lines are replaced, totals recomputed. */
+export async function updateStaffOrder(
+  supabase: SupabaseClient<Database>,
+  input: StaffUpdateOrderInput,
+): Promise<void> {
+  const { error } = await supabase.rpc("staff_update_order", {
+    p_id: input.orderId,
+    p_person: input.person,
+    p_items: itemsPayload(input.items),
+    p_note: input.note ?? "",
+  });
+
+  if (error) {
+    throw mapOrderActionError("orders.updateStaffOrder", error.message);
+  }
+}
+
+/**
+ * Shared table view: only the active orders of the token's own table are
+ * returned by table_orders(), so a QR code cannot read another table.
+ */
+export async function getTableOrders(
+  supabase: SupabaseClient<Database>,
+  token: string,
+): Promise<TableOrdersView> {
+  const { data, error } = await supabase.rpc("table_orders", { p_token: token });
+
+  if (error) {
+    throw mapOrderActionError("orders.getTableOrders", error.message);
+  }
+
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new AppError("INTERNAL_ERROR", {
+      internalMessage: `table_orders returned: ${String(data)}`,
+    });
+  }
+
+  const payload = data as Record<string, unknown>;
+  const rawOrders = Array.isArray(payload.orders) ? payload.orders : [];
+
+  const orders: TableOrderView[] = rawOrders.flatMap((raw) => {
+    if (typeof raw !== "object" || raw === null) return [];
+    const order = raw as Record<string, unknown>;
+    if (
+      typeof order.id !== "string" ||
+      typeof order.personName !== "string" ||
+      typeof order.status !== "string" ||
+      !isActiveOrderStatus(order.status)
+    ) {
+      return [];
+    }
+
+    const items = Array.isArray(order.items)
+      ? order.items
+          .map(toTableOrderItem)
+          .filter((item): item is TableOrderItemView => item !== null)
+      : [];
+
+    return [
+      {
+        id: order.id,
+        code: typeof order.code === "string" ? order.code : null,
+        personName: order.personName,
+        status: order.status,
+        total: typeof order.total === "number" ? order.total : 0,
+        createdAt: typeof order.createdAt === "string" ? order.createdAt : "",
+        items,
+      },
+    ];
+  });
+
+  return {
+    tableNumber: typeof payload.tableNumber === "number" ? payload.tableNumber : 0,
+    orders,
+    total: typeof payload.total === "number" ? payload.total : 0,
+  };
 }

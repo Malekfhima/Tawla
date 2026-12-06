@@ -25,6 +25,42 @@ const SERVICE_REQUEST_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
   { fragment: "service_rate_limited", code: "SERVICE_RATE_LIMITED" },
 ];
 
+/**
+ * Exceptions shared by the order RPCs (guest cancellation, staff cancellation,
+ * staff edition, staff creation, table view, service cancellation).
+ */
+const ORDER_ACTION_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
+  { fragment: "invalid_table", code: "INVALID_TABLE" },
+  { fragment: "order_not_found", code: "ORDER_NOT_FOUND" },
+  { fragment: "order_not_cancellable", code: "ORDER_NOT_CANCELLABLE" },
+  { fragment: "order_not_editable", code: "ORDER_NOT_EDITABLE" },
+  { fragment: "invalid_reason", code: "INVALID_REASON" },
+  { fragment: "invalid_payment_method", code: "INVALID_PAYMENT_METHOD" },
+  { fragment: "invalid_name", code: "INVALID_NAME" },
+  { fragment: "invalid_items", code: "INVALID_ITEMS" },
+  { fragment: "invalid_quantity", code: "INVALID_QUANTITY" },
+  { fragment: "invalid_note", code: "INVALID_INPUT" },
+  { fragment: "item_unavailable", code: "ITEM_UNAVAILABLE" },
+  { fragment: "not_staff", code: "FORBIDDEN" },
+  { fragment: "service_rate_limited", code: "SERVICE_RATE_LIMITED" },
+];
+
+/** Maps any order-related RPC failure without leaking SQL details. */
+export function mapOrderActionError(scope: string, rawMessage: string): AppError {
+  for (const { fragment, code } of ORDER_ACTION_ERRORS) {
+    if (rawMessage.includes(fragment)) {
+      return new AppError(code, {
+        internalMessage: `${scope} failed: ${rawMessage}`,
+        ...(code === "SERVICE_RATE_LIMITED" ? { retryAfterSeconds: 600 } : {}),
+      });
+    }
+  }
+
+  return new AppError("INTERNAL_ERROR", {
+    internalMessage: `${scope} failed: ${rawMessage}`,
+  });
+}
+
 const HANDLE_SERVICE_REQUEST_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
   { fragment: "not_staff", code: "FORBIDDEN" },
   { fragment: "service_request_not_found", code: "SERVICE_REQUEST_NOT_FOUND" },

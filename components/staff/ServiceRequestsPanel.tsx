@@ -12,6 +12,11 @@ const TYPE_LABEL: Record<ServiceRequestType, string> = {
   other: "Autre",
 };
 
+const PAYMENT_LABEL: Record<"cash" | "card", string> = {
+  cash: "espèces",
+  card: "carte",
+};
+
 const TYPE_ICON: Record<ServiceRequestType, string> = {
   waiter: "🔔",
   bill: "🧾",
@@ -181,7 +186,9 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">Table {request.tableNumber}</span>
                 <span className="block text-xs text-stone-500">
-                  {TYPE_LABEL[request.type]} · {waitingLabel(request.createdAt, now)}
+                  {TYPE_LABEL[request.type]}
+                  {request.paymentMethod ? ` (${PAYMENT_LABEL[request.paymentMethod]})` : ""} ·{" "}
+                  {waitingLabel(request.createdAt, now)}
                 </span>
               </span>
               <button

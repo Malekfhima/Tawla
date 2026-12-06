@@ -112,3 +112,28 @@ export async function getTableForQr(
     restaurantName: data.restaurants.name,
   };
 }
+
+export interface TableNumberView {
+  id: string;
+  number: number;
+}
+
+/** Numbers only: the QR token never travels to the floor staff screens. */
+export async function listTableNumbers(
+  supabase: SupabaseClient<Database>,
+): Promise<TableNumberView[]> {
+  const restaurant = await getPrimaryRestaurant(supabase);
+
+  const { data, error } = await supabase
+    .from("tables")
+    .select("id, number")
+    .eq("restaurant_id", restaurant.id)
+    .order("number", { ascending: true });
+
+  if (error) {
+    logServerError("tables.listNumbers", error);
+    throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
+  }
+
+  return data;
+}

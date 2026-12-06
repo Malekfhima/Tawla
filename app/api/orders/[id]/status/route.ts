@@ -43,7 +43,15 @@ export async function GET(
     const supabase = await createClient();
     const tracking = await getOrderTracking(supabase, parsedId.data);
 
-    return jsonOk({ id: parsedId.data, status: tracking.status, items: tracking.items });
+    return jsonOk({
+      id: parsedId.data,
+      code: tracking.code,
+      status: tracking.status,
+      personName: tracking.personName,
+      total: tracking.total,
+      etaMinutes: tracking.etaMinutes,
+      items: tracking.items,
+    });
   } catch (error) {
     return jsonError(error, language, "api.orders.status.GET");
   }

@@ -10,8 +10,10 @@ L'application de production occupe la racine du dépôt ; les maquettes HTML son
 │   ├── layout.tsx, globals.css, page.tsx
 │   ├── t/[token]/page.tsx                 # écran client (sans compte)
 │   ├── api/orders/route.ts                # POST commande (Zod -> RPC create_order)
-│   ├── api/orders/[id]/status/route.ts   # GET statut public, rate limité
-│   ├── api/service-requests/route.ts      # POST appel serveur / addition / eau
+│   ├── api/orders/[id]/status/route.ts   # GET statut + code + ETA, rate limité
+│   ├── api/orders/[id]/cancel/route.ts   # annulation par le client (tant que `new`)
+│   ├── api/table/orders/route.ts          # vue « Ma table » (jeton uniquement)
+│   ├── api/service-requests/route.ts      # POST appel serveur / addition / eau, DELETE annulation
 │   ├── staff/
 │   │   ├── login/{page.tsx,actions.ts}    # connexion / déconnexion
 │   │   ├── page.tsx                       # aiguillage selon le rôle
@@ -29,8 +31,8 @@ L'application de production occupe la racine du dépôt ; les maquettes HTML son
 │   │   ├── personnel/page.tsx             # comptes cuisine / serveur
 │   │   └── actions.ts                     # Server Actions admin
 ├── components/
-│   ├── client/{ClientMenu,OrderRating,ServiceRequestButtons}.tsx
-│   ├── staff/{KitchenBoard,ServiceBoard,ServiceRequestsPanel,StaffHeader}.tsx
+│   ├── client/{ClientMenu,OrderRating,ServiceRequestButtons,DishImage,TableOrders}.tsx
+│   ├── staff/{KitchenBoard,ServiceBoard,ServiceRequestsPanel,StaffHeader,StaffOrderComposer}.tsx
 │   └── admin/{ActionForm,PrintButton}.tsx
 ├── lib/
 │   ├── supabase/{client,server,middleware,service}.ts   # service.ts = clé secrète, serveur seulement
@@ -140,10 +142,17 @@ La clé secrète contourne les RLS : elle n'est lue que dans `lib/supabase/servi
 - `POST /api/orders` valide strictement : jeton, prénom 1–40 (nettoyé), 1–30 lignes, quantité 1–20, note ≤ 200, et **rejette toute clé inconnue** (donc tout prix envoyé par le navigateur).
 - La RPC `create_order` valide le jeton, recalcule les prix, vérifie la disponibilité et applique la limite de 10 commandes/minute/table.
 - Erreurs SQL traduites : `invalid_table` → 404, `rate_limited` → 429, `item_unavailable` → 409, autres validations → 400, inconnu → 500. Chaque réponse contient `code`, `message` (langue de `Accept-Language`) et `messages` (fr/ar/en).
-- `GET /api/orders/[id]/status` appelle `order_tracking`, valide l'UUID, limite à 60 requêtes/minute/IP, et renvoie le statut avec chaque plat et son état `ready`.
+- `GET /api/orders/[id]/status` appelle `order_tracking`, valide l'UUID, limite à 60 requêtes/minute/IP, et renvoie le **code court** (`A-42`), le statut, le total, l'estimation d'attente et chaque plat avec son état `ready`.
+- **Récapitulatif avant envoi** : le panier s'ouvre sur un écran de vérification (« Modifier » bien visible, total, prénom, note, option « Pour la table » par ligne). Rien n'est envoyé avant le bouton final.
+- **Confirmation** : après envoi, le code court de la commande (séquence `A-01`, `A-02`…) remplace l'UUID illisible, avec le récapitulatif.
+- **Annulation par le client** : `POST /api/orders/[id]/cancel` appelle `cancel_my_order(p_token, p_order_id)`, qui vérifie que la commande appartient bien à la table du jeton et qu'elle est encore `new`. Sinon : 404 `ORDER_NOT_FOUND` (même réponse pour une autre table) ou 409 `ORDER_NOT_CANCELLABLE`.
+- **Suivi en direct** : polling de 5 s (aucune liste d'autres tables n'est exposée), étapes numérotées avec **texte + couleur**, estimation `estimated_wait_minutes()` (moyenne réelle sur 14 jours, repli sur `restaurants.default_wait_minutes`), vibration + annonce `aria-live` quand la commande passe à `ready`.
+- **Panier persistant** : panier, prénom, note et option partagée sont conservés dans `localStorage` ; après une coupure réseau, « Réessayer » renvoie la même commande sans la perdre.
+- **« Ma table »** : `POST /api/table/orders` appelle `table_orders(p_token)` et ne renvoie que les commandes actives de la table du jeton (prénom, plats, statut, total par personne et total de table).
+- **Photos** : trois tailles WebP générées côté serveur (320/640/1280 px), placeholder flou de 24 px en data URI, affichage 4:3, `srcset`/`sizes`, `loading="lazy"`, `alt` = nom traduit du plat ; sans photo, dégradé avec l'initiale.
 - `POST /api/orders/[id]/rating` accepte `{ rating: 1–5, comment?: ≤ 300 }` uniquement quand la commande est `served`, une seule fois. La RPC `submit_order_rating` vérifie le statut et l'unicité ; la table n'est jamais accessible en écriture directe. Limite : 10 tentatives/minute/IP.
-- `POST /api/service-requests` accepte uniquement `{ token, type: waiter | bill | water | other }` (aucun `table_id`, statut ni horodatage). La RPC `request_service` valide le jeton, renvoie la demande déjà ouverte du même type (idempotent, pas de doublon) et applique 5 demandes / 10 minutes / table. Limite HTTP : 10 tentatives/minute/IP.
-- Trois boutons client (« Appeler le serveur », « Demander l'addition », « Besoin d'eau ») avec état « Demande envoyée » ; les messages d'erreur suivent la langue du menu (fr/ar/en).
+- `POST /api/service-requests` accepte uniquement `{ token, type: waiter | bill | water | other, paymentMethod?: cash | card }` (aucun `table_id`, statut ni horodatage). Le mode de paiement n'est accepté que pour `bill`. La RPC `request_service` valide le jeton, renvoie la demande déjà ouverte du même type (idempotent, pas de doublon) et applique 5 demandes / 10 minutes / table. Limite HTTP : 10 tentatives/minute/IP.
+- Trois boutons client (« Appeler le serveur », « Demander l'addition », « Besoin d'eau ») avec état « Demande envoyée » et **annulation possible** (`DELETE /api/service-requests` → `cancel_service_request`, limité à la table du jeton) ; « Demander l'addition » propose espèces ou carte. Les messages d'erreur suivent la langue du menu (fr/ar/en).
 
 Exemple de réponse d'erreur :
 
@@ -165,11 +174,14 @@ Exemple de réponse d'erreur :
 - Transitions autorisées : `new → preparing → ready → served`, annulation possible depuis `new`, `preparing` ou `ready` ; aucune transition depuis `served`/`cancelled`.
 - `useRealtimeOrders` : chargement initial via Server Action, abonnement Realtime `INSERT`/`UPDATE`, refetch ciblé (numéro de table + lignes), déduplication par id, reconnexion exponentielle (max 30 s), reprise sur `online`, nettoyage complet au démontage.
 - Les commandes actives sont groupées par table avec temps d'attente ; chaque plat peut être marqué prêt individuellement, et l'état se propage au suivi client.
-- Panneau « Demandes des tables » : liste temps réel (`service_requests` en Realtime), bouton « Traitée » (RPC `handle_service_request`, `handled_by` = compte connecté), compteur visuel. L'alerte sonore nécessite d'activer le son une fois (politique des navigateurs) ; aucun fichier audio n'est nécessaire (Web Audio).
+- Panneau « Demandes des tables » : liste temps réel (`service_requests` en Realtime), mode de paiement demandé pour l'addition, bouton « Traitée » (RPC `handle_service_request`, `handled_by` = compte connecté), compteur visuel. L'alerte sonore nécessite d'activer le son une fois (politique des navigateurs) ; aucun fichier audio n'est nécessaire (Web Audio).
+- **Commande assistée** (`/staff/serveur`) : formulaire « Prendre la commande d'une table » (table, prénom, plats, note) → `create_order_staff`, qui recalcule les prix en base et remplit `orders.created_by` (affiché « saisie par le serveur »).
+- **Modification avant préparation** : possible uniquement tant que la commande est `new`, via `staff_update_order` (lignes remplacées, total recalculé, trace `edited_by_staff` dans `order_events`).
+- **Annulation motivée** : plus de `window.confirm` ; le motif (3–200 caractères) est obligatoire et enregistré dans `order_events` (`cancelled_by_staff`, acteur = compte connecté). Côté cuisine, le bouton d'annulation a été retiré : l'annulation est un geste de salle.
 
 ### Administrateur
 
-- CRUD catégories/plats, disponibilité, réordonnancement, upload image (type réel vérifié par magic bytes, 2 Mo max), bucket public `menu-images`.
+- CRUD catégories/plats, disponibilité, réordonnancement, upload image (type réel vérifié par magic bytes, 2 Mo max), bucket public `menu-images`. Chaque envoi est converti avec **Sharp** en trois WebP (320/640/1280 px, jamais agrandis) + un placeholder flou ; remplacer ou supprimer une photo efface les anciens fichiers du bucket, et un échec d'insertion nettoie les fichiers déjà envoyés.
 - Tables : création et régénération de jeton (32 caractères base64url, 192 bits) ; l'ancien QR devient immédiatement invalide.
 - QR : PNG généré à la volée (`qrcode`), planche A6 imprimable.
 - Stats du jour : ventes hors annulations, top 5 plats, temps moyen `created_at → ready_at`.
@@ -183,6 +195,7 @@ Exemple de réponse d'erreur :
 - Les lectures de `orders` passent uniquement par un client lié à la session personnel, ou par la RPC `order_tracking` pour le suivi public. Le menu public ne lit que `tables`, `restaurants`, `categories`, `menu_items`.
 - `order_ratings` n'a aucune politique publique : l'écriture passe par `submit_order_rating`, la lecture est réservée au personnel (`is_staff()`), et `anon` n'a aucun privilège sur la table.
 - Rate limit applicatif en mémoire pour le polling ; la limite de commande faisant autorité est celle de la fonction SQL (partagée entre instances).
+- `service_role` (clé serveur `SUPABASE_SECRET_KEY`) reçoit uniquement ce dont il a besoin : CRUD sur `staff` pour la gestion des comptes, et lecture seule sur les autres tables. Cette clé n'est jamais exposée au navigateur (`lib/supabase/service.ts`).
 
 ## 6. Tests
 
@@ -190,7 +203,7 @@ Exemple de réponse d'erreur :
 npm test
 ```
 
-Résultat actuel : **89 tests, 9 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
+Résultat actuel : **120 tests, 12 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
 
 - `tests/validators/order.test.ts` : prénom nettoyé/limité, jeton, 30 lignes max, quantités 0/21/1,5, note 201, rejet des prix, panier vide.
 - `tests/validators/rating.test.ts` : notes 1–5, rejet de 0/6/4,5/"5", commentaire nettoyé, vide ou > 300, clés inconnues.
@@ -201,6 +214,9 @@ Résultat actuel : **89 tests, 9 fichiers, tous verts**, et `tsc --noEmit` sans 
 - `tests/auth/permissions.test.ts` : espace attribué à chaque rôle, confinement des chemins (un serveur n'ouvre pas `/admin`), transitions autorisées par rôle, plats prêts et appels réservés au bon côté.
 - `tests/validators/staff.test.ts` : email normalisé, mot de passe ≥ 8, rôle connu, UUID obligatoire pour modifier ou supprimer.
 - `tests/services/service-requests.test.ts` : mapping `invalid_table` / `invalid_service_type` / `service_rate_limited` (429 + `Retry-After`), lecture des demandes ouvertes avec numéro de table, rejet des types inconnus, mapping `not_staff` / `service_request_not_found`, arguments RPC exacts (jeton + type seulement).
+- `tests/validators/phase-a.test.ts` : option « pour la table », rejet d'un prix/total injecté, annulation client (jeton + UUID), motif d'annulation (nettoyé, 3–200), commande serveur (table, prénom, ≥ 1 plat, ≤ 30 lignes), édition avec `orderId`, mode de paiement réservé à l'addition.
+- `tests/services/order-actions.test.ts` : arguments RPC exacts (`cancel_my_order`, `create_order_staff`, `staff_cancel_order`), mapping `order_not_found` / `order_not_cancellable` / `order_not_editable` / `invalid_reason` / `not_staff` / `invalid_table`, réponse `not_staff` en 403, parsing de `table_orders` (statuts inconnus ignorés), repli d'ETA à 12 min, surcharge 3 arguments de `request_service` seulement quand un paiement est choisi.
+- `tests/services/upload.test.ts` : rejet d'un MIME hors JPEG/PNG/WebP, d'un fichier > 2 Mo, d'un faux `.jpg` (magic bytes), d'un en-tête JPEG illisible et d'un fichier vide.
 
 ## 7. Vérifier que les RLS ne sont pas contournées
 
@@ -257,6 +273,13 @@ Attendu : refus (401/403 ou policy violation).
 11. Couper le réseau pendant le suivi → message de reprise, aucune commande dupliquée.
 12. Appuyer sur « Appeler le serveur » → bouton passe à « Demande envoyée » ; réappuyer ne crée pas de doublon.
 13. Demander l'addition puis l'eau → deux demandes distinctes côté personnel ; la 6e demande en 10 minutes → 429 avec message clair.
+14. Ajouter deux plats → le récapitulatif s'ouvre avant envoi ; « Modifier » revient au menu sans perdre le panier.
+15. Annuler une commande encore `new` → statut « Annulée » ; après « En préparation », le bouton disparaît et un appel forgé renvoie 409.
+16. Recharger la page pendant le suivi → la commande est retrouvée (localStorage) et le suivi reprend sans doublon.
+17. Cocher « Pour la table » sur une ligne → la pastille « partagé » apparaît dans « Ma table ».
+18. Photo d'un plat : cadre 4:3, image 320 px sur petit écran, flou avant chargement ; plat sans photo → dégradé avec l'initiale.
+19. Quand la cuisine marque la commande prête → vibration (téléphone) + bandeau « Votre commande est prête ».
+20. Demander l'addition en choisissant « Carte » → le panneau personnel affiche « Addition (carte) ».
 
 ### Cuisine / service
 
@@ -274,6 +297,9 @@ Attendu : refus (401/403 ou policy violation).
 11. Activer le son, envoyer une nouvelle demande → bip ; sans activation, aucun son (comportement navigateur attendu).
 12. Cliquer « Traitée » → la demande disparaît des deux boards ; `handled_by` contient l'UUID du compte.
 13. Vérifier avec la clé publishable que `/rest/v1/service_requests` renvoie 401/403, et que `request_service` avec un faux jeton échoue (`INVALID_TABLE`).
+14. « Prendre la commande d'une table » → la commande apparaît en cuisine avec la mention « saisie par le serveur ».
+15. Modifier une commande `new` → lignes et total recalculés ; après « Commencer », l'édition n'est plus proposée et l'action forgée renvoie 409 `ORDER_NOT_EDITABLE`.
+16. Annuler sans motif → bouton désactivé ; avec un motif → commande annulée et événement `cancelled_by_staff` dans `order_events`.
 
 ### Admin
 
@@ -297,6 +323,11 @@ Attendu : refus (401/403 ou policy violation).
 5. Dépasser 60 requêtes/minute sur le suivi → 429 + `Retry-After`.
 5. Tenter d'écrire dans `menu_items` avec la clé publishable → RLS refuse.
 6. Vérifier les en-têtes (CSP, `X-Frame-Options`, `Referrer-Policy`) avec `curl -I`.
+7. `cancel_my_order` avec le jeton d'une autre table et l'UUID d'une commande réelle → `order_not_found`, statut inchangé.
+8. `table_orders` avec un jeton forgé → `invalid_table` ; avec un jeton valide, aucune commande d'une autre table n'apparaît.
+9. `request_service` avec `payment_method = 'bitcoin'` → `invalid_payment_method` ; en HTTP, `paymentMethod` sur un type autre que `bill` → 400 `INVALID_INPUT`.
+10. `create_order_staff` / `staff_update_order` sans session personnel → `not_staff` (jamais exécuté).
+11. Envoyer une image de 3 Mo, un PDF renommé `.jpg`, ou un GIF → refus 413/415, aucun fichier écrit dans le bucket.
 
 ## 9. Hypothèses et écarts assumés
 

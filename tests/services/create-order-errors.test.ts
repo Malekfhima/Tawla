@@ -81,6 +81,7 @@ describe("createOrder SQL error mapping", () => {
         {
           menu_item_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
           quantity: 2,
+          shared: false,
         },
       ],
       p_note: "Sans oignons",
@@ -89,6 +90,7 @@ describe("createOrder SQL error mapping", () => {
     const sentItems = rpc.mock.calls[0]?.[1]?.p_items as Array<Record<string, unknown>>;
     expect(sentItems[0]).not.toHaveProperty("unit_price");
     expect(sentItems[0]).not.toHaveProperty("price");
+    expect(sentItems[0]).not.toHaveProperty("total");
   });
 
   it("sends an empty note when none is provided", async () => {

@@ -66,7 +66,7 @@ export function KitchenBoard({ initialOrders, role }: KitchenBoardProps) {
   const groups = groupOrdersByTable(orders);
   const activeCount = orders.length;
   const mayTickItems = canMarkItemsReady(role);
-  const mayCancel = canSetOrderStatus(role, "cancelled");
+  // Cancelling is a floor action with a mandatory reason (see ServiceBoard).
 
   function toggleItemReady(line: OrderLineView) {
     setError(null);
@@ -242,20 +242,6 @@ export function KitchenBoard({ initialOrders, role }: KitchenBoardProps) {
                             className="min-h-11 flex-1 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                           >
                             {NEXT_LABEL[order.status]}
-                          </button>
-                        )}
-                        {mayCancel && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Annuler la commande de ${order.personName} ?`)) {
-                                changeStatus(order, "cancelled");
-                              }
-                            }}
-                            disabled={isPending || pendingId === order.id}
-                            className="min-h-11 rounded-lg border border-stone-300 px-3 text-xs font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-50"
-                          >
-                            Annuler
                           </button>
                         )}
                       </div>

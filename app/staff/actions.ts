@@ -5,15 +5,21 @@ import { createClient } from "@/lib/supabase/server";
 import { getStaffSession } from "@/lib/auth/session";
 import {
   orderIdSchema,
+  staffCancelOrderSchema,
+  staffOrderSchema,
+  staffUpdateOrderSchema,
   updateOrderItemReadySchema,
   updateOrderStatusSchema,
 } from "@/lib/validators/order";
 import { handleServiceRequestSchema } from "@/lib/validators/service-request";
 import {
+  cancelStaffOrder,
+  createStaffOrder,
   fetchOrderById,
   listActiveOrders,
   updateOrderItemReady,
   updateOrderStatus,
+  updateStaffOrder,
 } from "@/lib/services/orders";
 import {
   handleServiceRequest,
@@ -23,6 +29,7 @@ import type { ActiveOrderView, ServiceRequestView } from "@/types/app";
 import { AppError } from "@/lib/errors/app-error";
 import { actionError, actionOk, type ActionResult } from "@/lib/action-result";
 import {
+  canAccessSpace,
   canHandleServiceRequests,
   canMarkItemsReady,
   canSetOrderStatus,
@@ -176,5 +183,115 @@ export async function fetchServiceRequestsAction(): Promise<
     return actionOk(await listOpenServiceRequests(supabase));
   } catch (error) {
     return actionError(error, "staff.fetchServiceRequestsAction");
+  }
+}
+
+/**
+ * Waiter-assisted order: the floor staff takes the order for a guest who
+ * prefers talking to a human. Prices are computed by create_order_staff().
+ */
+export async function createStaffOrderAction(input: {
+  tableId: string;
+  person: string;
+  items: Array<{ menu_item_id: string; quantity: number }>;
+  note?: string;
+}): Promise<ActionResult<{ orderId: string }>> {
+  const parsed = staffOrderSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(
+      new AppError("INVALID_INPUT", {
+        internalMessage: parsed.error.issues.map((issue) => issue.message).join("; "),
+      }),
+      "staff.createStaffOrderAction",
+    );
+  }
+
+  try {
+    const { role } = await requireStaffSession();
+
+    if (!canAccessSpace(role, "service")) {
+      throw new AppError("FORBIDDEN", {
+        internalMessage: `Role ${role} cannot take orders for a table`,
+      });
+    }
+
+    const supabase = await createClient();
+    const orderId = await createStaffOrder(supabase, parsed.data);
+    revalidateStaffSpaces();
+    return actionOk({ orderId });
+  } catch (error) {
+    return actionError(error, "staff.createStaffOrderAction");
+  }
+}
+
+/** Edition is only allowed while the order is still `new` (checked in SQL). */
+export async function updateStaffOrderAction(input: {
+  orderId: string;
+  tableId: string;
+  person: string;
+  items: Array<{ menu_item_id: string; quantity: number }>;
+  note?: string;
+}): Promise<ActionResult> {
+  const parsed = staffUpdateOrderSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(
+      new AppError("INVALID_INPUT", {
+        internalMessage: parsed.error.issues.map((issue) => issue.message).join("; "),
+      }),
+      "staff.updateStaffOrderAction",
+    );
+  }
+
+  try {
+    const { role } = await requireStaffSession();
+
+    if (!canAccessSpace(role, "service")) {
+      throw new AppError("FORBIDDEN", {
+        internalMessage: `Role ${role} cannot edit an order`,
+      });
+    }
+
+    const supabase = await createClient();
+    await updateStaffOrder(supabase, parsed.data);
+    revalidateStaffSpaces();
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "staff.updateStaffOrderAction");
+  }
+}
+
+/** Staff cancellation; the reason is mandatory and stored in order_events. */
+export async function cancelOrderAction(input: {
+  orderId: string;
+  reason: string;
+}): Promise<ActionResult> {
+  const parsed = staffCancelOrderSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(
+      new AppError("INVALID_REASON", {
+        internalMessage: parsed.error.issues.map((issue) => issue.message).join("; "),
+      }),
+      "staff.cancelOrderAction",
+    );
+  }
+
+  try {
+    const { role } = await requireStaffSession();
+
+    if (!canSetOrderStatus(role, "cancelled")) {
+      throw new AppError("FORBIDDEN", {
+        internalMessage: `Role ${role} cannot cancel an order`,
+      });
+    }
+
+    const supabase = await createClient();
+    await cancelStaffOrder(supabase, parsed.data);
+    revalidateStaffSpaces();
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "staff.cancelOrderAction");
   }
 }

@@ -56,7 +56,9 @@ export type Database = {
           category_id: string
           description_fr: string | null
           id: string
+          image_blur: string | null
           image_url: string | null
+          image_variants: Json | null
           name_ar: string
           name_en: string
           name_fr: string
@@ -69,7 +71,9 @@ export type Database = {
           category_id: string
           description_fr?: string | null
           id?: string
+          image_blur?: string | null
           image_url?: string | null
+          image_variants?: Json | null
           name_ar: string
           name_en: string
           name_fr: string
@@ -81,7 +85,9 @@ export type Database = {
           category_id?: string
           description_fr?: string | null
           id?: string
+          image_blur?: string | null
           image_url?: string | null
+          image_variants?: Json | null
           name_ar?: string
           name_en?: string
           name_fr?: string
@@ -98,6 +104,49 @@ export type Database = {
           },
         ]
       }
+      order_events: {
+        Row: {
+          actor: string | null
+          created_at: string
+          event: string
+          id: string
+          order_id: string
+          reason: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          created_at?: string
+          event: string
+          id?: string
+          order_id: string
+          reason?: string | null
+        }
+        Update: {
+          actor?: string | null
+          created_at?: string
+          event?: string
+          id?: string
+          order_id?: string
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_events_actor_fkey"
+            columns: ["actor"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "order_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       order_items: {
         Row: {
           id: string
@@ -106,6 +155,7 @@ export type Database = {
           order_id: string
           quantity: number
           ready: boolean
+          shared: boolean
           unit_price: number
         }
         ComputedFields: never
@@ -116,6 +166,7 @@ export type Database = {
           order_id: string
           quantity: number
           ready?: boolean
+          shared?: boolean
           unit_price: number
         }
         Update: {
@@ -125,6 +176,7 @@ export type Database = {
           order_id?: string
           quantity?: number
           ready?: boolean
+          shared?: boolean
           unit_price?: number
         }
         Relationships: [
@@ -179,7 +231,9 @@ export type Database = {
       }
       orders: {
         Row: {
+          code: string | null
           created_at: string
+          created_by: string | null
           id: string
           note: string | null
           person_name: string
@@ -191,7 +245,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          code?: string | null
           created_at?: string
+          created_by?: string | null
           id?: string
           note?: string | null
           person_name: string
@@ -202,7 +258,9 @@ export type Database = {
           total?: number
         }
         Update: {
+          code?: string | null
           created_at?: string
+          created_by?: string | null
           id?: string
           note?: string | null
           person_name?: string
@@ -213,6 +271,13 @@ export type Database = {
           total?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "orders_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["user_id"]
+          },
           {
             foreignKeyName: "orders_table_id_fkey"
             columns: ["table_id"]
@@ -225,17 +290,20 @@ export type Database = {
       restaurants: {
         Row: {
           currency: string
+          default_wait_minutes: number
           id: string
           name: string
         }
         ComputedFields: never
         Insert: {
           currency?: string
+          default_wait_minutes?: number
           id?: string
           name: string
         }
         Update: {
           currency?: string
+          default_wait_minutes?: number
           id?: string
           name?: string
         }
@@ -246,6 +314,7 @@ export type Database = {
           created_at: string
           handled_by: string | null
           id: string
+          payment_method: string | null
           status: string
           table_id: string
           type: string
@@ -255,6 +324,7 @@ export type Database = {
           created_at?: string
           handled_by?: string | null
           id?: string
+          payment_method?: string | null
           status?: string
           table_id: string
           type: string
@@ -263,24 +333,25 @@ export type Database = {
           created_at?: string
           handled_by?: string | null
           id?: string
+          payment_method?: string | null
           status?: string
           table_id?: string
           type?: string
         }
         Relationships: [
           {
-            foreignKeyName: "service_requests_table_id_fkey"
-            columns: ["table_id"]
-            isOneToOne: false
-            referencedRelation: "tables"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "service_requests_handled_by_fkey"
             columns: ["handled_by"]
             isOneToOne: false
             referencedRelation: "staff"
             referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "service_requests_table_id_fkey"
+            columns: ["table_id"]
+            isOneToOne: false
+            referencedRelation: "tables"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -335,6 +406,23 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _insert_order_lines: {
+        Args: { p_items: Json; p_order_id: string }
+        Returns: undefined
+      }
+      _order_items_total: { Args: { p_items: Json }; Returns: number }
+      _validate_order_items: {
+        Args: { p_items: Json; p_restaurant_id: string }
+        Returns: undefined
+      }
+      cancel_my_order: {
+        Args: { p_order_id: string; p_token: string }
+        Returns: undefined
+      }
+      cancel_service_request: {
+        Args: { p_request_id: string; p_token: string }
+        Returns: undefined
+      }
       create_order: {
         Args: {
           p_items: Json
@@ -343,6 +431,19 @@ export type Database = {
           p_token: string
         }
         Returns: string
+      }
+      create_order_staff: {
+        Args: {
+          p_items: Json
+          p_note: string
+          p_person: string
+          p_table_id: string
+        }
+        Returns: string
+      }
+      estimated_wait_minutes: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       get_table_by_token: {
         Args: { p_token: string }
@@ -354,22 +455,30 @@ export type Database = {
           restaurant_name: string
         }[]
       }
-      handle_service_request: {
-        Args: { p_id: string }
-        Returns: undefined
-      }
+      handle_service_request: { Args: { p_id: string }; Returns: undefined }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       order_status: { Args: { p_id: string }; Returns: string }
       order_tracking: { Args: { p_id: string }; Returns: Json }
-      request_service: {
-        Args: { p_token: string; p_type: string }
-        Returns: string
+      request_service:
+        | { Args: { p_token: string; p_type: string }; Returns: string }
+        | {
+            Args: { p_payment_method: string; p_token: string; p_type: string }
+            Returns: string
+          }
+      staff_cancel_order: {
+        Args: { p_id: string; p_reason: string }
+        Returns: undefined
+      }
+      staff_update_order: {
+        Args: { p_id: string; p_items: Json; p_note: string; p_person: string }
+        Returns: undefined
       }
       submit_order_rating: {
         Args: { p_comment?: string; p_order_id: string; p_rating: number }
         Returns: undefined
       }
+      table_orders: { Args: { p_token: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never

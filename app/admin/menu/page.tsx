@@ -6,6 +6,7 @@ import { ActionForm } from "@/components/admin/ActionForm";
 import {
   createCategoryAction,
   createMenuItemAction,
+  deleteMenuItemImageAction,
   moveCategoryAction,
   moveMenuItemAction,
   setMenuItemAvailableAction,
@@ -103,13 +104,16 @@ function ItemFormFields({
           />
         </label>
         <label className={labelClass}>
-          Image (JPEG/PNG/WebP, 2 Mo max)
+          {item?.image_url ? "Remplacer la photo" : "Photo"} (JPEG/PNG/WebP, 2 Mo max)
           <input
             name="image"
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            className="mt-1 block w-full text-xs"
+            className="mt-1 block min-h-11 w-full text-xs"
           />
+          <span className="mt-1 block text-[11px] font-normal text-stone-500">
+            Convertie en WebP, tailles 320 / 640 / 1280 px.
+          </span>
         </label>
       </div>
       <label className={labelClass}>
@@ -250,8 +254,11 @@ export default async function AdminMenuPage() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={item.image_url}
-                        alt=""
-                        className="h-10 w-10 rounded object-cover"
+                        alt={`Photo de ${item.name_fr}`}
+                        width={320}
+                        height={240}
+                        loading="lazy"
+                        className="aspect-[4/3] h-14 w-auto rounded object-cover"
                       />
                     )}
                     <div>
@@ -263,6 +270,18 @@ export default async function AdminMenuPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
+                    {item.image_url && (
+                      <ActionForm
+                        action={deleteMenuItemImageAction}
+                        submitLabel="Supprimer la photo"
+                        submitClassName={smallButton}
+                        className="inline-block"
+                        successMessage="Photo supprimée."
+                        confirmMessage="Supprimer la photo de ce plat ?"
+                      >
+                        <input type="hidden" name="id" value={item.id} />
+                      </ActionForm>
+                    )}
                     <ActionForm
                       action={setMenuItemAvailableAction}
                       submitLabel={item.available ? "Masquer / rupture" : "Rendre disponible"}

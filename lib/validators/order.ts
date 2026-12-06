@@ -50,6 +50,8 @@ export const orderLineSchema = z
       .int("La quantité doit être un entier.")
       .min(1, "La quantité minimale est 1.")
       .max(20, "La quantité maximale est 20."),
+    /** "For the table" line, shared by everyone at the table. */
+    shared: z.boolean("Option de partage invalide.").optional(),
   })
   .strict();
 
@@ -120,3 +122,52 @@ export const updateOrderItemReadySchema = z
   .strict();
 
 export type UpdateOrderItemReadyInput = z.infer<typeof updateOrderItemReadySchema>;
+
+/** Guest cancellation: the token proves which table the order must belong to. */
+export const cancelOrderSchema = z
+  .strictObject({
+    token: tokenSchema,
+    orderId: orderIdSchema,
+  })
+  .strict();
+
+export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
+
+export const staffCancelOrderSchema = z
+  .strictObject({
+    orderId: orderIdSchema,
+    reason: z
+      .string("Indiquez un motif d'annulation.")
+      .max(400, "Le motif est trop long.")
+      .transform(sanitizeNote)
+      .pipe(
+        z
+          .string()
+          .min(3, "Le motif doit contenir au moins 3 caractères.")
+          .max(200, "Le motif ne doit pas dépasser 200 caractères."),
+      ),
+  })
+  .strict();
+
+export type StaffCancelOrderInput = z.infer<typeof staffCancelOrderSchema>;
+
+/** Staff-assisted order: prices are still computed by Postgres. */
+export const staffOrderSchema = z
+  .strictObject({
+    tableId: z.uuid("Table invalide."),
+    person: personNameSchema,
+    items: z
+      .array(orderLineSchema)
+      .min(1, "Ajoutez au moins un article.")
+      .max(30, "Maximum 30 lignes par commande."),
+    note: orderNoteSchema,
+  })
+  .strict();
+
+export type StaffOrderInput = z.infer<typeof staffOrderSchema>;
+
+export const staffUpdateOrderSchema = staffOrderSchema
+  .extend({ orderId: orderIdSchema })
+  .strict();
+
+export type StaffUpdateOrderInput = z.infer<typeof staffUpdateOrderSchema>;

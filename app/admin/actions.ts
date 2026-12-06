@@ -4,8 +4,10 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requireAdminClient } from "@/lib/services/admin-guard";
 import {
+  clearMenuItemImage,
   createCategory,
   createMenuItem,
+  getMenuItemImageUrls,
   moveCategory,
   moveMenuItem,
   setMenuItemAvailable,
@@ -17,7 +19,7 @@ import {
   regenerateTableToken,
 } from "@/lib/services/tables";
 import { getPrimaryRestaurant } from "@/lib/services/restaurant";
-import { uploadMenuImage } from "@/lib/services/upload";
+import { deleteMenuImageSet, uploadMenuImage } from "@/lib/services/upload";
 import {
   categoryInputSchema,
   menuItemInputSchema,
@@ -138,9 +140,16 @@ export async function createMenuItemAction(
     if (!parsed.success) throw invalidInput(validationMessage(parsed.error));
 
     const file = getFile(formData, "image");
-    const imageUrl = file ? await uploadMenuImage(supabase, restaurant.id, file) : null;
+    const uploaded = file ? await uploadMenuImage(supabase, restaurant.id, file) : null;
 
-    await createMenuItem(supabase, parsed.data, imageUrl);
+    try {
+      await createMenuItem(supabase, parsed.data, uploaded);
+    } catch (error) {
+      // Do not orphan the freshly uploaded sizes when the insert fails.
+      if (uploaded) await deleteMenuImageSet(supabase, Object.values(uploaded.variants));
+      throw error;
+    }
+
     revalidatePath("/admin/menu");
     return actionOk(undefined);
   } catch (error) {
@@ -169,9 +178,14 @@ export async function updateMenuItemAction(
     if (!parsed.success) throw invalidInput(validationMessage(parsed.error));
 
     const file = getFile(formData, "image");
-    const imageUrl = file ? await uploadMenuImage(supabase, restaurant.id, file) : undefined;
+    const uploaded = file ? await uploadMenuImage(supabase, restaurant.id, file) : undefined;
+    const previousUrls = uploaded ? await getMenuItemImageUrls(supabase, id.data) : [];
 
-    await updateMenuItem(supabase, id.data, parsed.data, imageUrl);
+    await updateMenuItem(supabase, id.data, parsed.data, uploaded);
+
+    // Replacing a picture removes the files it used to point to.
+    if (uploaded) await deleteMenuImageSet(supabase, previousUrls);
+
     revalidatePath("/admin/menu");
     return actionOk(undefined);
   } catch (error) {
@@ -214,6 +228,27 @@ export async function moveMenuItemAction(
     return actionOk(undefined);
   } catch (error) {
     return actionError(error, "admin.moveMenuItem");
+  }
+}
+
+export async function deleteMenuItemImageAction(
+  _prevState: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  try {
+    const { supabase } = await requireAdminClient();
+    const id = idSchema.safeParse(getString(formData, "id"));
+
+    if (!id.success) throw invalidInput("Invalid menu item id");
+
+    const urls = await getMenuItemImageUrls(supabase, id.data);
+    await clearMenuItemImage(supabase, id.data);
+    await deleteMenuImageSet(supabase, urls);
+
+    revalidatePath("/admin/menu");
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "admin.deleteMenuItemImage");
   }
 }
 

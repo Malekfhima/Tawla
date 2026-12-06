@@ -120,6 +120,7 @@ describe("listOpenServiceRequests", () => {
         tableId: "0f8fad5b-d9cb-469f-a165-70867728950e",
         tableNumber: 4,
         type: "water",
+        paymentMethod: null,
         createdAt: "2026-12-07T10:00:00.000Z",
       },
     ]);
