@@ -103,6 +103,15 @@ export function useRealtimeOrders(initialOrders: ActiveOrderView[]): UseRealtime
             void handleChange(id);
           },
         )
+        // A dish marked ready elsewhere must refresh its order on every board.
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "order_items" },
+          (payload) => {
+            const orderId = (payload.new as { order_id?: string }).order_id;
+            void handleChange(orderId);
+          },
+        )
         .subscribe((status) => {
           if (disposed) return;
 

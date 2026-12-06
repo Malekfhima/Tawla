@@ -4,8 +4,16 @@ import { useEffect, useState, useTransition } from "react";
 import { groupOrdersByTable, formatMoney } from "@/lib/orders/group";
 import { nextStatus } from "@/lib/orders/transitions";
 import { useRealtimeOrders } from "@/lib/hooks/useRealtimeOrders";
-import { updateOrderStatusAction } from "@/app/staff/actions";
-import type { ActiveOrderView, OrderStatus, StaffRole } from "@/types/app";
+import {
+  updateOrderItemReadyAction,
+  updateOrderStatusAction,
+} from "@/app/staff/actions";
+import type {
+  ActiveOrderView,
+  OrderLineView,
+  OrderStatus,
+  StaffRole,
+} from "@/types/app";
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
   new: "Nouvelle",
@@ -46,6 +54,7 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
   const { orders, connectionState, refresh } = useRealtimeOrders(initialOrders);
   const [now, setNow] = useState(() => Date.now());
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pendingItemId, setPendingItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -56,6 +65,26 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
 
   const groups = groupOrdersByTable(orders);
   const activeCount = orders.length;
+
+  function toggleItemReady(line: OrderLineView) {
+    setError(null);
+    setPendingItemId(line.id);
+
+    startTransition(async () => {
+      const result = await updateOrderItemReadyAction({
+        orderItemId: line.id,
+        ready: !line.ready,
+      });
+      setPendingItemId(null);
+
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+
+      await refresh();
+    });
+  }
 
   function changeStatus(order: ActiveOrderView, status: OrderStatus) {
     setError(null);
@@ -163,17 +192,35 @@ export function KitchenBoard({ initialOrders, role, displayName }: KitchenBoardP
                         </div>
                       </div>
 
-                      <ul className="mt-2 space-y-0.5 text-sm">
-                        {order.items.map((line) => (
-                          <li key={line.id} className="flex justify-between gap-2">
-                            <span>
-                              <strong>{line.quantity}×</strong> {line.name}
-                            </span>
-                            <span className="text-stone-500">
-                              {formatMoney(line.unitPrice * line.quantity)}
-                            </span>
-                          </li>
-                        ))}
+                      <ul className="mt-2 space-y-1 text-sm">
+                        {order.items.map((line) => {
+                          const itemLocked = isPending || order.status === "ready";
+                          return (
+                            <li key={line.id} className="flex items-center justify-between gap-2">
+                              <span className={line.ready ? "text-stone-400 line-through" : ""}>
+                                <strong>{line.quantity}×</strong> {line.name}
+                              </span>
+                              <span className="flex items-center gap-2">
+                                <span className="text-stone-500">
+                                  {formatMoney(line.unitPrice * line.quantity)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleItemReady(line)}
+                                  disabled={itemLocked || pendingItemId === line.id}
+                                  aria-pressed={line.ready}
+                                  className={`rounded px-1.5 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
+                                    line.ready
+                                      ? "bg-emerald-600 text-white"
+                                      : "border border-stone-300 text-stone-600 hover:bg-stone-100"
+                                  }`}
+                                >
+                                  {line.ready ? "✓ Prête" : "Prête ?"}
+                                </button>
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
 
                       {order.note && (

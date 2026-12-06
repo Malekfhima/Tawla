@@ -3,10 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getStaffSession } from "@/lib/auth/session";
-import { orderIdSchema, updateOrderStatusSchema } from "@/lib/validators/order";
+import {
+  orderIdSchema,
+  updateOrderItemReadySchema,
+  updateOrderStatusSchema,
+} from "@/lib/validators/order";
 import {
   fetchOrderById,
   listActiveOrders,
+  updateOrderItemReady,
   updateOrderStatus,
 } from "@/lib/services/orders";
 import type { ActiveOrderView } from "@/types/app";
@@ -43,6 +48,32 @@ export async function updateOrderStatusAction(input: {
     return actionOk(undefined);
   } catch (error) {
     return actionError(error, "staff.updateOrderStatusAction");
+  }
+}
+
+export async function updateOrderItemReadyAction(input: {
+  orderItemId: string;
+  ready: boolean;
+}): Promise<ActionResult> {
+  const parsed = updateOrderItemReadySchema.safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(
+      new AppError("INVALID_INPUT", {
+        internalMessage: parsed.error.issues.map((issue) => issue.message).join("; "),
+      }),
+      "staff.updateOrderItemReadyAction",
+    );
+  }
+
+  try {
+    await requireStaffSession();
+    const supabase = await createClient();
+    await updateOrderItemReady(supabase, parsed.data.orderItemId, parsed.data.ready);
+    revalidatePath("/staff");
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "staff.updateOrderItemReadyAction");
   }
 }
 

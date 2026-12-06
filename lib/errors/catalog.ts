@@ -67,6 +67,14 @@ export const ERROR_CATALOG = {
       en: "Order not found.",
     },
   },
+  ORDER_ITEM_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Ce plat n'appartient plus à une commande active.",
+      ar: "هذا الطبق لم يعد ضمن طلب نشط.",
+      en: "This dish is no longer part of an active order.",
+    },
+  },
   ORDER_NOT_SERVED: {
     status: 409,
     messages: {

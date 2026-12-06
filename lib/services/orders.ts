@@ -4,6 +4,8 @@ import type {
   ActiveOrderView,
   OrderLineView,
   OrderStatus,
+  OrderTrackingView,
+  TrackingItemView,
 } from "@/types/app";
 import { isActiveOrderStatus, isOrderStatus } from "@/types/app";
 import type { CreateOrderInput, OrderRatingInput } from "@/lib/validators/order";
@@ -15,7 +17,7 @@ import { logServerError } from "@/lib/logger";
 const ACTIVE_STATUSES = ["new", "preparing", "ready"] as const;
 
 const ORDER_SELECT =
-  "id, table_id, person_name, status, total, note, created_at, ready_at, order_items(id, menu_item_id, name, unit_price, quantity), tables(number)";
+  "id, table_id, person_name, status, total, note, created_at, ready_at, order_items(id, menu_item_id, name, unit_price, quantity, ready), tables(number)";
 
 type OrderRow = {
   id: string;
@@ -36,6 +38,7 @@ type OrderLineRow = {
   name: string;
   unit_price: number;
   quantity: number;
+  ready: boolean;
 };
 
 function toActiveOrder(row: OrderRow): ActiveOrderView | null {
@@ -53,6 +56,7 @@ function toActiveOrder(row: OrderRow): ActiveOrderView | null {
       name: line.name,
       unitPrice: Number(line.unit_price),
       quantity: line.quantity,
+      ready: line.ready,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -120,27 +124,52 @@ export async function submitOrderRating(
   }
 }
 
-export async function getOrderStatus(
+function toTrackingItem(raw: unknown): TrackingItemView | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const item = raw as Record<string, unknown>;
+  if (
+    typeof item.id !== "string" ||
+    typeof item.name !== "string" ||
+    typeof item.quantity !== "number" ||
+    typeof item.ready !== "boolean"
+  ) {
+    return null;
+  }
+  return { id: item.id, name: item.name, quantity: item.quantity, ready: item.ready };
+}
+
+/** Public tracking by unguessable order UUID: status + per-dish readiness. */
+export async function getOrderTracking(
   supabase: SupabaseClient<Database>,
   orderId: string,
-): Promise<OrderStatus> {
-  const { data, error } = await supabase.rpc("order_status", { p_id: orderId });
+): Promise<OrderTrackingView> {
+  const { data, error } = await supabase.rpc("order_tracking", { p_id: orderId });
 
   if (error) {
-    logServerError("orders.getOrderStatus", error, { orderId });
-    if (error.message.includes("order_not_found")) {
-      throw new AppError("ORDER_NOT_FOUND", { internalMessage: error.message });
-    }
+    logServerError("orders.getOrderTracking", error, { orderId });
     throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
   }
 
-  if (typeof data !== "string" || !isOrderStatus(data)) {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
     throw new AppError("ORDER_NOT_FOUND", {
-      internalMessage: `order_status returned: ${String(data)}`,
+      internalMessage: `order_tracking returned: ${String(data)}`,
     });
   }
 
-  return data;
+  const tracking = data as Record<string, unknown>;
+  if (typeof tracking.status !== "string" || !isOrderStatus(tracking.status)) {
+    throw new AppError("ORDER_NOT_FOUND", {
+      internalMessage: `order_tracking status: ${String(tracking.status)}`,
+    });
+  }
+
+  const items = Array.isArray(tracking.items)
+    ? tracking.items
+        .map(toTrackingItem)
+        .filter((item): item is TrackingItemView => item !== null)
+    : [];
+
+  return { status: tracking.status, items };
 }
 
 /** Staff-only active orders (RLS denies this to anonymous clients). */
@@ -230,6 +259,62 @@ export async function updateOrderStatus(
         internalMessage: updateError.message,
       });
     }
+    throw new AppError("INTERNAL_ERROR", { internalMessage: updateError.message });
+  }
+
+  // Moving the whole order forward means every dish is ready.
+  if (nextStatus === "ready" || nextStatus === "served") {
+    const { error: linesError } = await supabase
+      .from("order_items")
+      .update({ ready: true })
+      .eq("order_id", orderId);
+
+    if (linesError) {
+      logServerError("orders.updateOrderStatus.lines", linesError, { orderId });
+      throw new AppError("INTERNAL_ERROR", { internalMessage: linesError.message });
+    }
+  }
+}
+
+/** Staff-only: mark one dish of an order as ready (or undo it). */
+export async function updateOrderItemReady(
+  supabase: SupabaseClient<Database>,
+  orderItemId: string,
+  ready: boolean,
+): Promise<void> {
+  const { data, error: readError } = await supabase
+    .from("order_items")
+    .select("id, orders(status)")
+    .eq("id", orderItemId)
+    .maybeSingle();
+
+  if (readError) {
+    logServerError("orders.updateOrderItemReady.read", readError, { orderItemId });
+    throw new AppError("INTERNAL_ERROR", { internalMessage: readError.message });
+  }
+
+  const line = data as unknown as { id: string; orders: { status: string } | null } | null;
+
+  if (!line) {
+    throw new AppError("ORDER_ITEM_NOT_FOUND", {
+      internalMessage: `Order item not found: ${orderItemId}`,
+    });
+  }
+
+  const orderStatus = line.orders?.status;
+  if (!orderStatus || !isActiveOrderStatus(orderStatus)) {
+    throw new AppError("INVALID_STATUS_TRANSITION", {
+      internalMessage: `Cannot change readiness of an item in status: ${String(orderStatus)}`,
+    });
+  }
+
+  const { error: updateError } = await supabase
+    .from("order_items")
+    .update({ ready })
+    .eq("id", orderItemId);
+
+  if (updateError) {
+    logServerError("orders.updateOrderItemReady.update", updateError, { orderItemId });
     throw new AppError("INTERNAL_ERROR", { internalMessage: updateError.message });
   }
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import type { Language, MenuView, OrderStatus } from "@/types/app";
+import type { Language, MenuView, OrderStatus, TrackingItemView } from "@/types/app";
 import { OrderRating } from "@/components/client/OrderRating";
 
 interface Copy {
@@ -23,6 +23,9 @@ interface Copy {
   orderLabel: string;
   liveStatus: string;
   status: Record<OrderStatus, string>;
+  dishes: string;
+  dishReady: string;
+  dishPending: string;
   unavailable: string;
   items: (count: number) => string;
   nameRequired: string;
@@ -56,6 +59,9 @@ const COPY: Record<Language, Copy> = {
       served: "Servie",
       cancelled: "Annulée",
     },
+    dishes: "Vos plats",
+    dishReady: "Prête",
+    dishPending: "En préparation",
     unavailable: "Indisponible",
     items: (count) => `${count} article${count > 1 ? "s" : ""}`,
     nameRequired: "Indiquez votre prénom (1 à 40 caractères).",
@@ -87,6 +93,9 @@ const COPY: Record<Language, Copy> = {
       served: "تم التقديم",
       cancelled: "ملغى",
     },
+    dishes: "أطباقك",
+    dishReady: "جاهز",
+    dishPending: "قيد التحضير",
     unavailable: "غير متوفر",
     items: (count) => `${count} عناصر`,
     nameRequired: "أدخل اسمك (من 1 إلى 40 حرفاً).",
@@ -118,6 +127,9 @@ const COPY: Record<Language, Copy> = {
       served: "Served",
       cancelled: "Cancelled",
     },
+    dishes: "Your dishes",
+    dishReady: "Ready",
+    dishPending: "Preparing",
     unavailable: "Unavailable",
     items: (count) => `${count} item${count > 1 ? "s" : ""}`,
     nameRequired: "Enter your first name (1 to 40 characters).",
@@ -148,6 +160,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const [error, setError] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [status, setStatus] = useState<OrderStatus | null>(null);
+  const [trackingItems, setTrackingItems] = useState<TrackingItemView[]>([]);
   const [statusError, setStatusError] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -192,13 +205,14 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           signal: controller.signal,
         });
         const data = (await response.json()) as
-          | { status: OrderStatus }
+          | { status: OrderStatus; items?: TrackingItemView[] }
           | { error: { messages?: Record<string, string> } };
 
         if (cancelled) return;
 
         if (response.ok && "status" in data) {
           setStatus(data.status);
+          setTrackingItems(data.items ?? []);
           setStatusError(false);
           if (data.status !== "served" && data.status !== "cancelled") {
             timer = setTimeout(poll, 5000);
@@ -285,6 +299,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
 
       setOrderId(data.orderId);
       setStatus("new");
+      setTrackingItems([]);
       setStatusError(false);
       setCart({});
       setNote("");
@@ -298,6 +313,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   function resetOrder(): void {
     setOrderId(null);
     setStatus(null);
+    setTrackingItems([]);
     setStatusError(false);
   }
 
@@ -365,6 +381,32 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
               );
             })}
           </ol>
+
+          {trackingItems.length > 0 && status !== "cancelled" && (
+            <div className="mt-6 rounded-xl border border-stone-200 p-3">
+              <p className="text-xs font-semibold uppercase tracking-widest text-stone-500">
+                {copy.dishes}
+              </p>
+              <ul className="mt-2 divide-y divide-stone-100 text-sm">
+                {trackingItems.map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2 py-2">
+                    <span className={item.ready ? "text-stone-400 line-through" : ""}>
+                      {item.quantity} × {item.name}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        item.ready
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-stone-100 text-stone-500"
+                      }`}
+                    >
+                      {item.ready ? `✓ ${copy.dishReady}` : copy.dishPending}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {status === "cancelled" && (
             <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">

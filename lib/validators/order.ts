@@ -111,3 +111,12 @@ export const updateOrderStatusSchema = z
   .strict();
 
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
+
+export const updateOrderItemReadySchema = z
+  .strictObject({
+    orderItemId: orderIdSchema,
+    ready: z.boolean("État de préparation invalide."),
+  })
+  .strict();
+
+export type UpdateOrderItemReadyInput = z.infer<typeof updateOrderItemReadySchema>;

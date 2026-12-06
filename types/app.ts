@@ -64,6 +64,19 @@ export interface OrderLineView {
   name: string;
   unitPrice: number;
   quantity: number;
+  ready: boolean;
+}
+
+export interface TrackingItemView {
+  id: string;
+  name: string;
+  quantity: number;
+  ready: boolean;
+}
+
+export interface OrderTrackingView {
+  status: OrderStatus;
+  items: TrackingItemView[];
 }
 
 export interface ActiveOrderView {

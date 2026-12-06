@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { getOrderStatus } from "@/lib/services/orders";
+import { getOrderTracking } from "@/lib/services/orders";
 import { orderIdSchema } from "@/lib/validators/order";
 import { AppError } from "@/lib/errors/app-error";
 import { getRequestLanguage, jsonError, jsonOk } from "@/lib/http";
@@ -41,9 +41,9 @@ export async function GET(
     }
 
     const supabase = await createClient();
-    const status = await getOrderStatus(supabase, parsedId.data);
+    const tracking = await getOrderTracking(supabase, parsedId.data);
 
-    return jsonOk({ id: parsedId.data, status });
+    return jsonOk({ id: parsedId.data, status: tracking.status, items: tracking.items });
   } catch (error) {
     return jsonError(error, language, "api.orders.status.GET");
   }

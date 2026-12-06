@@ -70,12 +70,13 @@ npm start
 
 ### Appliquer les migrations SQL (ajouts uniquement)
 
-Quatre fichiers sont fournis, dans cet ordre.
+Cinq fichiers sont fournis, dans cet ordre.
 
 1. `20261205000000_baseline_schema.sql` : crée les 8 tables, contraintes, index, RLS, les fonctions `create_order` / `order_status` / `get_table_by_token` / `is_staff` / `is_admin`, le trigger de transitions, la publication Realtime `orders` et une ligne `restaurants` par défaut. **Idempotent** : ne supprime aucune table existante.
 2. `20261205000100_order_status_timestamps.sql` : ajoute le trigger qui remplit `ready_at` / `served_at` (colonnes déjà présentes dans le schéma de base), nécessaires au temps moyen de préparation.
 3. `20261205000200_menu_images_storage.sql` : crée le bucket public `menu-images` (2 Mo, JPEG/PNG/WebP) et ses politiques admin via `public.is_admin()`.
 4. `20261205000300_order_ratings.sql` : table `order_ratings` (note 1–5 + commentaire ≤ 300, une par commande), RPC publique `submit_order_rating` limitée aux commandes `served`, lecture réservée au personnel.
+5. `20261206000000_order_items_ready.sql` : colonne `order_items.ready`, mise à jour réservée au personnel, et RPC publique `order_tracking` (statut + état de chaque plat) pour le suivi client.
 
 ```bash
 npx supabase login
@@ -85,7 +86,7 @@ npx supabase db push --remote
 
 > CLI Supabase v3 cible le stack local par défaut : `--remote` est obligatoire pour le projet lié.
 
-Alternative sans CLI : exécuter les quatre fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
+Alternative sans CLI : exécuter les cinq fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
 
 ### Créer un compte personnel
 
@@ -127,7 +128,7 @@ Aucune clé `service_role` n'est utilisée, ni côté client, ni côté serveur.
 - `POST /api/orders` valide strictement : jeton, prénom 1–40 (nettoyé), 1–30 lignes, quantité 1–20, note ≤ 200, et **rejette toute clé inconnue** (donc tout prix envoyé par le navigateur).
 - La RPC `create_order` valide le jeton, recalcule les prix, vérifie la disponibilité et applique la limite de 10 commandes/minute/table.
 - Erreurs SQL traduites : `invalid_table` → 404, `rate_limited` → 429, `item_unavailable` → 409, autres validations → 400, inconnu → 500. Chaque réponse contient `code`, `message` (langue de `Accept-Language`) et `messages` (fr/ar/en).
-- `GET /api/orders/[id]/status` appelle `order_status`, valide l'UUID, limite à 60 requêtes/minute/IP.
+- `GET /api/orders/[id]/status` appelle `order_tracking`, valide l'UUID, limite à 60 requêtes/minute/IP, et renvoie le statut avec chaque plat et son état `ready`.
 - `POST /api/orders/[id]/rating` accepte `{ rating: 1–5, comment?: ≤ 300 }` uniquement quand la commande est `served`, une seule fois. La RPC `submit_order_rating` vérifie le statut et l'unicité ; la table n'est jamais accessible en écriture directe. Limite : 10 tentatives/minute/IP.
 
 Exemple de réponse d'erreur :
@@ -147,7 +148,7 @@ Exemple de réponse d'erreur :
 - Auth Supabase email/mot de passe. `proxy.ts` rafraîchit la session et protège `/staff` et `/admin` ; le rôle est vérifié dans `staff` à chaque requête protégée.
 - Transitions autorisées : `new → preparing → ready → served`, annulation possible depuis `new`, `preparing` ou `ready` ; aucune transition depuis `served`/`cancelled`.
 - `useRealtimeOrders` : chargement initial via Server Action, abonnement Realtime `INSERT`/`UPDATE`, refetch ciblé (numéro de table + lignes), déduplication par id, reconnexion exponentielle (max 30 s), reprise sur `online`, nettoyage complet au démontage.
-- Les commandes actives sont groupées par table avec temps d'attente.
+- Les commandes actives sont groupées par table avec temps d'attente ; chaque plat peut être marqué prêt individuellement, et l'état se propage au suivi client.
 
 ### Administrateur
 
@@ -162,7 +163,7 @@ Exemple de réponse d'erreur :
 - Gardes serveur explicites dans **chaque** Server Action admin (`requireAdminClient`) et staff (`requireStaffSession`), en plus du proxy et des RLS.
 - Erreurs centralisées : `AppError` + catalogue fr/ar/en ; les messages internes (SQL, stack) ne sortent jamais, ils sont journalisés en JSON (`logServerError`).
 - En-têtes dans `next.config.ts` : CSP (scripts Next + Supabase REST/Realtime, images Supabase), `X-Frame-Options: DENY`, `Referrer-Policy`, `X-Content-Type-Options`, `Permissions-Policy`, HSTS.
-- Les lectures de `orders` passent uniquement par un client lié à la session personnel, ou par la RPC `order_status` pour le suivi public. Le menu public ne lit que `tables`, `restaurants`, `categories`, `menu_items`.
+- Les lectures de `orders` passent uniquement par un client lié à la session personnel, ou par la RPC `order_tracking` pour le suivi public. Le menu public ne lit que `tables`, `restaurants`, `categories`, `menu_items`.
 - `order_ratings` n'a aucune politique publique : l'écriture passe par `submit_order_rating`, la lecture est réservée au personnel (`is_staff()`), et `anon` n'a aucun privilège sur la table.
 - Rate limit applicatif en mémoire pour le polling ; la limite de commande faisant autorité est celle de la fonction SQL (partagée entre instances).
 

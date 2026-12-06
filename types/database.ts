@@ -105,6 +105,7 @@ export type Database = {
           name: string
           order_id: string
           quantity: number
+          ready: boolean
           unit_price: number
         }
         ComputedFields: never
@@ -114,6 +115,7 @@ export type Database = {
           name: string
           order_id: string
           quantity: number
+          ready?: boolean
           unit_price: number
         }
         Update: {
@@ -122,6 +124,7 @@ export type Database = {
           name?: string
           order_id?: string
           quantity?: number
+          ready?: boolean
           unit_price?: number
         }
         Relationships: [
@@ -311,6 +314,7 @@ export type Database = {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       order_status: { Args: { p_id: string }; Returns: string }
+      order_tracking: { Args: { p_id: string }; Returns: Json }
       submit_order_rating: {
         Args: { p_comment?: string; p_order_id: string; p_rating: number }
         Returns: undefined
