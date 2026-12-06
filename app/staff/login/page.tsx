@@ -8,7 +8,7 @@ const ERRORS: Record<string, string> = {
   invalid: "Email ou mot de passe incorrect.",
   no_access: "Ce compte n'a pas accès à l'espace personnel. Contactez le gérant.",
   config:
-    "Configuration Supabase manquante : renseignez NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY et NEXT_PUBLIC_SITE_URL dans .env.local, puis redémarrez le serveur.",
+    "Configuration Supabase manquante : renseignez NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY et SITE_URL dans .env.local, puis redémarrez le serveur.",
 };
 
 export default async function LoginPage({

@@ -117,7 +117,7 @@ npm run db:types
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | navigateur + serveur | URL du projet Supabase |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | navigateur + serveur | clé publishable (ou anon) ; RLS s'applique toujours |
-| `NEXT_PUBLIC_SITE_URL` | navigateur + serveur | origine publique utilisée pour construire `NEXT_PUBLIC_SITE_URL + /t/<token>` |
+| `SITE_URL` | **serveur uniquement** | origine publique utilisée pour construire `SITE_URL + /t/<token>` ; volontairement sans préfixe `NEXT_PUBLIC_` pour ne pas l'exposer au navigateur |
 | `SUPABASE_ACCESS_TOKEN` | CI uniquement (optionnel) | génération de types sans login interactif |
 
 Aucune clé `service_role` n'est utilisée, ni côté client, ni côté serveur. `.env.local` et `.env` sont ignorés par Git ; `.env.example` est versionné.

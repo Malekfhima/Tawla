@@ -32,7 +32,7 @@ export default async function AdminQrPage() {
         <div>
           <h1 className="text-2xl font-bold">Chevalets QR à imprimer</h1>
           <p className="text-sm text-stone-500">
-            Format A6. Vérifiez que NEXT_PUBLIC_SITE_URL pointe vers le domaine public.
+            Format A6. Vérifiez que SITE_URL pointe vers le domaine public.
           </p>
         </div>
         <PrintButton />
