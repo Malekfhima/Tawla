@@ -76,7 +76,7 @@ npm start
 
 ### Appliquer les migrations SQL (ajouts uniquement)
 
-Six fichiers sont fournis, dans cet ordre.
+Onze fichiers sont fournis, dans cet ordre.
 
 1. `20261205000000_baseline_schema.sql` : crée les 8 tables, contraintes, index, RLS, les fonctions `create_order` / `order_status` / `get_table_by_token` / `is_staff` / `is_admin`, le trigger de transitions, la publication Realtime `orders` et une ligne `restaurants` par défaut. **Idempotent** : ne supprime aucune table existante.
 2. `20261205000100_order_status_timestamps.sql` : ajoute le trigger qui remplit `ready_at` / `served_at` (colonnes déjà présentes dans le schéma de base), nécessaires au temps moyen de préparation.
@@ -84,6 +84,11 @@ Six fichiers sont fournis, dans cet ordre.
 4. `20261205000300_order_ratings.sql` : table `order_ratings` (note 1–5 + commentaire ≤ 300, une par commande), RPC publique `submit_order_rating` limitée aux commandes `served`, lecture réservée au personnel.
 5. `20261206000000_order_items_ready.sql` : colonne `order_items.ready`, mise à jour réservée au personnel, et RPC publique `order_tracking` (statut + état de chaque plat) pour le suivi client.
 6. `20261207000000_service_requests.sql` : table `service_requests` (appel serveur / addition / eau), RLS personnel en lecture seule, RPC publique `request_service` (jeton, anti-doublon par type, 5 demandes / 10 min / table) et RPC personnel `handle_service_request` (marque traitée + `handled_by`), Realtime sur la table.
+7. `20261208000000_phase_a_orders.sql` : code court des commandes, `order_events`, annulation client/personnel, commande assistée, édition, ETA, `table_orders` et variantes des images.
+8. `20261208000200_service_role_grants.sql` : privilèges minimaux de la clé serveur.
+9. `20261209000000_phase_b_tables_payments.sql` : sessions de table, paiements, additions séparées, fidélité hachée, purge de rétention.
+10. `20261210000000_dietary_tags.sql` : allergènes/régimes (`dietary_tags`, `menu_item_tags`), RLS publique en lecture et admin en écriture, 11 tags de référence.
+11. `20261210000100_staff_tools.sql` : seuils d'attente configurables, rupture en un geste, option « table active » (trigger sur `orders`), RPC `set_menu_item_available` / `set_table_active`, Realtime sur `menu_items`.
 
 ```bash
 npx supabase login
@@ -93,7 +98,7 @@ npx supabase db push --remote
 
 > CLI Supabase v3 cible le stack local par défaut : `--remote` est obligatoire pour le projet lié.
 
-Alternative sans CLI : exécuter les six fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
+Alternative sans CLI : exécuter les onze fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
 
 ### Créer un compte personnel
 
@@ -150,6 +155,10 @@ La clé secrète contourne les RLS : elle n'est lue que dans `lib/supabase/servi
 - **Panier persistant** : panier, prénom, note et option partagée sont conservés dans `localStorage` ; après une coupure réseau, « Réessayer » renvoie la même commande sans la perdre.
 - **« Ma table »** : `POST /api/table/orders` appelle `table_orders(p_token)` et ne renvoie que les commandes actives de la table du jeton (prénom, plats, statut, total par personne et total de table).
 - **Photos** : trois tailles WebP générées côté serveur (320/640/1280 px), placeholder flou de 24 px en data URI, affichage 4:3, `srcset`/`sizes`, `loading="lazy"`, `alt` = nom traduit du plat ; sans photo, dégradé avec l'initiale.
+- **Allergènes et régimes (C1)** : pastilles « Contient » (ambre) et « Convient » (vert), filtres par allergène qui masquent les plats concernés, avertissement « Demandez au personnel en cas d'allergie sévère ». Les tags viennent de `dietary_tags` / `menu_item_tags`.
+- **Langues (C2)** : chaînes client centralisées dans `lib/i18n/client.ts` (fr/ar/en, repli français), sélecteur visible, choix mémorisé par cookie `tawla_lang`, RTL complet en arabe.
+- **Mode simple et aide (B5)** : bouton « Mode simple » (texte agrandi, boutons ≥ 48 px), guide en 3 étapes à la première visite, bouton « Besoin d'aide ? » qui crée une demande serveur. Lien « Menu papier » vers une page imprimable A4 avec le même QR code (`/t/[token]/menu-papier`).
+- **Rupture en direct** : le client écoute `menu_items` en Realtime ; un plat passé en rupture par le personnel disparaît du panier et devient non commandable sans rechargement.
 - `POST /api/orders/[id]/rating` accepte `{ rating: 1–5, comment?: ≤ 300 }` uniquement quand la commande est `served`, une seule fois. La RPC `submit_order_rating` vérifie le statut et l'unicité ; la table n'est jamais accessible en écriture directe. Limite : 10 tentatives/minute/IP.
 - `POST /api/service-requests` accepte uniquement `{ token, type: waiter | bill | water | other, paymentMethod?: cash | card }` (aucun `table_id`, statut ni horodatage). Le mode de paiement n'est accepté que pour `bill`. La RPC `request_service` valide le jeton, renvoie la demande déjà ouverte du même type (idempotent, pas de doublon) et applique 5 demandes / 10 minutes / table. Limite HTTP : 10 tentatives/minute/IP.
 - Trois boutons client (« Appeler le serveur », « Demander l'addition », « Besoin d'eau ») avec état « Demande envoyée » et **annulation possible** (`DELETE /api/service-requests` → `cancel_service_request`, limité à la table du jeton) ; « Demander l'addition » propose espèces ou carte. Les messages d'erreur suivent la langue du menu (fr/ar/en).
@@ -178,13 +187,21 @@ Exemple de réponse d'erreur :
 - **Commande assistée** (`/staff/serveur`) : formulaire « Prendre la commande d'une table » (table, prénom, plats, note) → `create_order_staff`, qui recalcule les prix en base et remplit `orders.created_by` (affiché « saisie par le serveur »).
 - **Modification avant préparation** : possible uniquement tant que la commande est `new`, via `staff_update_order` (lignes remplacées, total recalculé, trace `edited_by_staff` dans `order_events`).
 - **Annulation motivée** : plus de `window.confirm` ; le motif (3–200 caractères) est obligatoire et enregistré dans `order_events` (`cancelled_by_staff`, acteur = compte connecté). Côté cuisine, le bouton d'annulation a été retiré : l'annulation est un geste de salle.
+- **Alertes (D)** : bouton d'activation du son (politique navigateur), bip Web Audio sur nouvelle commande et nouvel appel, vibration, titre d'onglet clignotant quand la page est en arrière-plan. Composant partagé `StaffAlerts` dans l'en-tête.
+- **Vue par table (D)** : section repliable listant, pour chaque table du jour, les commandes, les plats déjà prêts et celles déjà servies.
+- **Rupture en un geste (D)** : panneau « Rupture d'un plat » côté salle, RPC `set_menu_item_available` réservée au personnel, propagation Realtime aux clients.
+- **Minuteur coloré (D)** : vert / orange / rouge selon `wait_warn_minutes` et `wait_late_minutes` (réglables dans `/admin/reglages`).
+- **Table active (transverse)** : panneau « Tables ouvertes / fermées » ; une table fermée refuse les commandes (`table_inactive`), l'option est active par défaut pour ne pas casser les QR déjà imprimés.
 
 ### Administrateur
 
 - CRUD catégories/plats, disponibilité, réordonnancement, upload image (type réel vérifié par magic bytes, 2 Mo max), bucket public `menu-images`. Chaque envoi est converti avec **Sharp** en trois WebP (320/640/1280 px, jamais agrandis) + un placeholder flou ; remplacer ou supprimer une photo efface les anciens fichiers du bucket, et un échec d'insertion nettoie les fichiers déjà envoyés.
 - Tables : création et régénération de jeton (32 caractères base64url, 192 bits) ; l'ancien QR devient immédiatement invalide.
 - QR : PNG généré à la volée (`qrcode`), planche A6 imprimable.
-- Stats du jour : ventes hors annulations, top 5 plats, temps moyen `created_at → ready_at`.
+- Stats du jour : ventes hors annulations, top 5 plats, temps moyen `created_at → ready_at`, nombre d'annulations et motif principal.
+- **Avis (C3)** : page `/admin/avis` avec moyenne, liste complète, et bloc privé « À traiter » pour les notes ≤ 3 (jamais publiées).
+- **Journal des annulations (D)** : page `/admin/annulations` avec date, table, client, code, auteur (client/personnel) et motif ; top 5 des motifs.
+- **Allergènes (C1)** : cases à cocher « Contient » et « Convient à » dans le formulaire d'un plat ; les affects sont remplacés en une transaction applicative.
 
 ## 5. Sécurité
 
@@ -203,7 +220,7 @@ Exemple de réponse d'erreur :
 npm test
 ```
 
-Résultat actuel : **120 tests, 12 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
+Résultat actuel : **186 tests, 23 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
 
 - `tests/validators/order.test.ts` : prénom nettoyé/limité, jeton, 30 lignes max, quantités 0/21/1,5, note 201, rejet des prix, panier vide.
 - `tests/validators/rating.test.ts` : notes 1–5, rejet de 0/6/4,5/"5", commentaire nettoyé, vide ou > 300, clés inconnues.
@@ -217,6 +234,13 @@ Résultat actuel : **120 tests, 12 fichiers, tous verts**, et `tsc --noEmit` san
 - `tests/validators/phase-a.test.ts` : option « pour la table », rejet d'un prix/total injecté, annulation client (jeton + UUID), motif d'annulation (nettoyé, 3–200), commande serveur (table, prénom, ≥ 1 plat, ≤ 30 lignes), édition avec `orderId`, mode de paiement réservé à l'addition.
 - `tests/services/order-actions.test.ts` : arguments RPC exacts (`cancel_my_order`, `create_order_staff`, `staff_cancel_order`), mapping `order_not_found` / `order_not_cancellable` / `order_not_editable` / `invalid_reason` / `not_staff` / `invalid_table`, réponse `not_staff` en 403, parsing de `table_orders` (statuts inconnus ignorés), repli d'ETA à 12 min, surcharge 3 arguments de `request_service` seulement quand un paiement est choisi.
 - `tests/services/upload.test.ts` : rejet d'un MIME hors JPEG/PNG/WebP, d'un fichier > 2 Mo, d'un faux `.jpg` (magic bytes), d'un en-tête JPEG illisible et d'un fichier vide.
+- `tests/services/upload-processing.test.ts` : traitement Sharp réel (trois WebP 320/640/1280 sans agrandissement + placeholder flou) et nettoyage des tailles déjà écrites quand un envoi suivant échoue.
+- `tests/validators/menu.test.ts` : tag_ids par défaut, limite 20, rejet d'un tag non-UUID et de clés injectées.
+- `tests/menu/dietary.test.ts` : déduplication des allergènes, filtrage des plats et suppression des catégories vides, régimes ignorés par le filtre allergènes.
+- `tests/validators/settings.test.ts` : seuils d'attente par défaut 8/15, seuil rouge ≥ orange, bornes et clés inconnues.
+- `tests/services/staff-tools.test.ts` : arguments RPC exacts de la rupture et de la table active, mapping `not_staff`, `invalid_item`, `invalid_table`.
+- `tests/services/settings.test.ts` : lecture des réglages avec valeurs stockées, colonnes Phase D absentes (repli 8/15) et colonnes nulles.
+- `tests/services/tables.test.ts` : lecture des tables avant la migration Phase D (`active` absent → ouvert par défaut) et valeur stockée conservée ensuite.
 
 ## 7. Vérifier que les RLS ne sont pas contournées
 
@@ -280,6 +304,12 @@ Attendu : refus (401/403 ou policy violation).
 18. Photo d'un plat : cadre 4:3, image 320 px sur petit écran, flou avant chargement ; plat sans photo → dégradé avec l'initiale.
 19. Quand la cuisine marque la commande prête → vibration (téléphone) + bandeau « Votre commande est prête ».
 20. Demander l'addition en choisissant « Carte » → le panneau personnel affiche « Addition (carte) ».
+21. Activer « Mode simple » → texte et boutons agrandis, guide en 3 étapes à la première visite, préférence conservée après rechargement.
+22. Toucher « Besoin d'aide ? » → un serveur arrive (demande visible dans le panneau personnel), le bouton affiche « Un serveur arrive ».
+23. Ouvrir « Menu papier » → page imprimable A4 avec les plats, prix, allergènes et le QR de la table ; l'impression masque le bouton.
+24. Choisir « Sans gluten » dans les filtres → les plats marqués gluten disparaissent ; vider le filtre les fait revenir.
+25. Changer la langue puis rouvrir le QR sans paramètre → la langue choisie est conservée (cookie).
+26. Depuis le personnel, signaler un plat en rupture → le client voit « Indisponible » et le plat quitte son panier sans rechargement.
 
 ### Cuisine / service
 
@@ -300,6 +330,11 @@ Attendu : refus (401/403 ou policy violation).
 14. « Prendre la commande d'une table » → la commande apparaît en cuisine avec la mention « saisie par le serveur ».
 15. Modifier une commande `new` → lignes et total recalculés ; après « Commencer », l'édition n'est plus proposée et l'action forgée renvoie 409 `ORDER_NOT_EDITABLE`.
 16. Annuler sans motif → bouton désactivé ; avec un motif → commande annulée et événement `cancelled_by_staff` dans `order_events`.
+17. Activer le son puis créer une commande client → bip, vibration, titre d'onglet clignotant si l'onglet est en arrière-plan.
+18. Envoyer un appel de table → même alerte, puis « Traitée » → la demande disparaît.
+19. Signaler une rupture depuis « Rupture d'un plat » → le plat passe « en rupture » et le client le voit immédiatement.
+20. Fermer une table depuis « Tables ouvertes / fermées » → une commande depuis son QR renvoie `TABLE_INACTIVE` (409) avec message localisé ; la rouvrir débloque.
+21. Ouvrir « Vue par table » → chaque table affiche ses commandes du jour, les plats prêts et celles déjà servies ; le minuteur est vert, puis orange, puis rouge selon les seuils.
 
 ### Admin
 
@@ -328,6 +363,9 @@ Attendu : refus (401/403 ou policy violation).
 9. `request_service` avec `payment_method = 'bitcoin'` → `invalid_payment_method` ; en HTTP, `paymentMethod` sur un type autre que `bill` → 400 `INVALID_INPUT`.
 10. `create_order_staff` / `staff_update_order` sans session personnel → `not_staff` (jamais exécuté).
 11. Envoyer une image de 3 Mo, un PDF renommé `.jpg`, ou un GIF → refus 413/415, aucun fichier écrit dans le bucket.
+12. Appeler `set_menu_item_available` / `set_table_active` sans session personnel → `not_staff`, aucune modification (vérifier en base).
+13. Envoyer un `tag_id` inexistant ou non-UUID depuis le formulaire admin → validation Zod ou clé étrangère, aucun tag attaché.
+14. Commander depuis une table fermée → `table_inactive`, aucune commande créée ; verrouiller/déverrouiller la même table en parallèle ne crée pas de doublon.
 
 ## 9. Hypothèses et écarts assumés
 
@@ -341,6 +379,9 @@ Attendu : refus (401/403 ou policy violation).
 8. **Rate limit applicatif** : en mémoire, donc par instance. La limite de commandes fait autorité en base.
 9. **Nom des lignes** : `order_items.name` est le snapshot écrit par `create_order` ; la langue de ce snapshot dépend de la fonction SQL existante.
 10. Le script `db:types` utilise `--remote` et le projet lié ; `--project-id` est déprécié par Supabase CLI v3.
+11. **Types C1/D** : `types/database.ts` a été complété à la main pour `dietary_tags`, `menu_item_tags`, `tables.active`, les seuils d'attente et les RPC `set_menu_item_available` / `set_table_active`. Relancer `npm run db:types` après application des migrations doit produire le même schéma.
+12. **Table active** : la colonne est `true` par défaut. L'option de blocage n'est donc active que lorsque le personnel ferme explicitement une table, ce qui préserve les QR déjà imprimés.
+13. **Langues** : le client et la page de confidentialité sont traduits fr/ar/en ; les espaces staff/admin restent en français (outil interne). Les chaînes client vivent dans `lib/i18n/client.ts`, les erreurs dans `lib/errors/catalog.ts`.
 
 ## 10. Améliorations production
 

@@ -41,6 +41,10 @@ function getFile(formData: FormData, key: string): File | null {
   return value instanceof File && value.size > 0 ? value : null;
 }
 
+function getStrings(formData: FormData, key: string): string[] {
+  return formData.getAll(key).filter((value): value is string => typeof value === "string");
+}
+
 function invalidInput(message: string): AppError {
   return new AppError("INVALID_INPUT", { internalMessage: message });
 }
@@ -135,6 +139,7 @@ export async function createMenuItemAction(
       name_en: getString(formData, "name_en"),
       description_fr: getString(formData, "description_fr"),
       price: getString(formData, "price"),
+      tag_ids: getStrings(formData, "tag_ids"),
     });
 
     if (!parsed.success) throw invalidInput(validationMessage(parsed.error));
@@ -172,6 +177,7 @@ export async function updateMenuItemAction(
       name_en: getString(formData, "name_en"),
       description_fr: getString(formData, "description_fr"),
       price: getString(formData, "price"),
+      tag_ids: getStrings(formData, "tag_ids"),
     });
 
     if (!id.success) throw invalidInput("Invalid menu item id");
@@ -181,7 +187,13 @@ export async function updateMenuItemAction(
     const uploaded = file ? await uploadMenuImage(supabase, restaurant.id, file) : undefined;
     const previousUrls = uploaded ? await getMenuItemImageUrls(supabase, id.data) : [];
 
-    await updateMenuItem(supabase, id.data, parsed.data, uploaded);
+    try {
+      await updateMenuItem(supabase, id.data, parsed.data, uploaded);
+    } catch (error) {
+      // The DB still points to the old picture: remove the new orphan sizes.
+      if (uploaded) await deleteMenuImageSet(supabase, Object.values(uploaded.variants));
+      throw error;
+    }
 
     // Replacing a picture removes the files it used to point to.
     if (uploaded) await deleteMenuImageSet(supabase, previousUrls);

@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { formatMoney } from "@/lib/orders/group";
 import { useRealtimeOrders } from "@/lib/hooks/useRealtimeOrders";
 import { cancelOrderAction, updateOrderStatusAction } from "@/app/staff/actions";
 import { ServiceRequestsPanel } from "@/components/staff/ServiceRequestsPanel";
 import { StaffOrderComposer } from "@/components/staff/StaffOrderComposer";
+import { SoldOutPanel, TableActivePanel } from "@/components/staff/FloorTools";
+import type { FloorTableView } from "@/lib/services/floor";
+import type { StaffAvailabilityCategory } from "@/lib/services/menu";
+import type { TableNumberView } from "@/lib/services/tables";
 import { canSetOrderStatus } from "@/lib/auth/permissions";
 import type {
   ActiveOrderView,
@@ -20,9 +25,20 @@ const STATUS_LABEL: Record<string, string> = {
   ready: "Prête",
 };
 
+function waitMinutes(createdAt: string, now: number): number {
+  return Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 60_000));
+}
+
 function waitingLabel(createdAt: string, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 60_000));
+  const minutes = waitMinutes(createdAt, now);
   return minutes < 1 ? "à l'instant" : `${minutes} min`;
+}
+
+/** D — green under the warning threshold, orange, then red. */
+function waitTone(minutes: number, warn: number, late: number): string {
+  if (minutes >= late) return "text-red-700 font-bold";
+  if (minutes >= warn) return "text-amber-700 font-semibold";
+  return "text-emerald-700";
 }
 
 function itemsSummary(order: ActiveOrderView): string {
@@ -35,8 +51,12 @@ interface ServiceBoardProps {
   initialOrders: ActiveOrderView[];
   initialRequests: ServiceRequestView[];
   role: StaffRole;
-  tables: ComposerTable[];
+  tables: TableNumberView[];
   menu: ComposerCategory[];
+  availability: StaffAvailabilityCategory[];
+  todayFloor: FloorTableView[];
+  waitWarnMinutes: number;
+  waitLateMinutes: number;
 }
 
 /** Waiter space: table calls, dishes to carry and assisted ordering. */
@@ -46,6 +66,10 @@ export function ServiceBoard({
   role,
   tables,
   menu,
+  availability,
+  todayFloor,
+  waitWarnMinutes,
+  waitLateMinutes,
 }: ServiceBoardProps) {
   const { orders, connectionState, refresh } = useRealtimeOrders(initialOrders);
   const [now, setNow] = useState(() => Date.now());
@@ -106,6 +130,13 @@ export function ServiceBoard({
     <div className="space-y-8">
       <ServiceRequestsPanel initialRequests={initialRequests} />
 
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SoldOutPanel categories={availability} />
+        <TableActivePanel tables={tables} />
+      </div>
+
+      <FloorTables tables={todayFloor} waitWarnMinutes={waitWarnMinutes} waitLateMinutes={waitLateMinutes} />
+
       {canTakeOrders && tables.length > 0 && menu.length > 0 && (
         <details className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm">
           <summary className="cursor-pointer font-bold text-brand-800">
@@ -131,7 +162,13 @@ export function ServiceBoard({
               {readyOrders.length > 1 ? "s" : ""} en cuisine
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Link
+              href="/staff/serveur/addition"
+              className="inline-flex min-h-11 items-center rounded-lg border border-brand-300 bg-brand-50 px-3 font-semibold text-brand-900 hover:bg-brand-100"
+            >
+              Additions & paiements
+            </Link>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${
                 connectionState === "connected"
@@ -189,7 +226,15 @@ export function ServiceBoard({
                     </span>
                     <span className="block truncate text-xs text-stone-500">
                       {itemsSummary(order)} · {formatMoney(order.total)} ·{" "}
-                      {waitingLabel(order.createdAt, now)}
+                      <span
+                        className={waitTone(
+                          waitMinutes(order.createdAt, now),
+                          waitWarnMinutes,
+                          waitLateMinutes,
+                        )}
+                      >
+                        {waitingLabel(order.createdAt, now)}
+                      </span>
                     </span>
                     {order.note && (
                       <span className="mt-1 block text-xs text-amber-900">
@@ -278,7 +323,15 @@ export function ServiceBoard({
                   </span>
                   <span className="text-xs font-semibold text-stone-600">
                     {STATUS_LABEL[order.status] ?? order.status} ·{" "}
-                    {waitingLabel(order.createdAt, now)}
+                    <span
+                      className={waitTone(
+                        waitMinutes(order.createdAt, now),
+                        waitWarnMinutes,
+                        waitLateMinutes,
+                      )}
+                    >
+                      {waitingLabel(order.createdAt, now)}
+                    </span>
                   </span>
                 </div>
 
@@ -337,6 +390,80 @@ export function ServiceBoard({
         )}
       </section>
     </div>
+  );
+}
+
+/** D — per-table view of everything ordered today, served dishes included. */
+function FloorTables({
+  tables,
+  waitWarnMinutes,
+  waitLateMinutes,
+}: {
+  tables: FloorTableView[];
+  waitWarnMinutes: number;
+  waitLateMinutes: number;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (tables.length === 0) return null;
+
+  return (
+    <details className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+      <summary className="cursor-pointer font-bold">Vue par table (aujourd&apos;hui)</summary>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        {tables.map((table) => (
+          <section key={table.tableNumber} className="rounded-xl border border-stone-200 p-3">
+            <h3 className="font-bold">
+              Table {table.tableNumber}{" "}
+              <span className="text-xs font-normal text-stone-500">
+                {table.orders.length} commande{table.orders.length > 1 ? "s" : ""} ·{" "}
+                {table.servedCount} servie{table.servedCount > 1 ? "s" : ""}
+              </span>
+            </h3>
+            <ul className="mt-2 space-y-2 text-sm">
+              {table.orders.map((order) => (
+                <li key={order.id} className="rounded-lg bg-stone-50 p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">{order.personName}</span>
+                    <span className="flex items-center gap-2 text-[11px]">
+                      <span className="rounded bg-white px-1.5 py-0.5">{order.status}</span>
+                      {order.status !== "served" && (
+                        <span
+                          className={waitTone(
+                            waitMinutes(order.createdAt, now),
+                            waitWarnMinutes,
+                            waitLateMinutes,
+                          )}
+                        >
+                          {waitingLabel(order.createdAt, now)}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <ul className="mt-1 text-xs text-stone-600">
+                    {order.items.map((item, index) => (
+                      <li key={`${order.id}-${index}`}>
+                        {item.quantity}× {item.name}{" "}
+                        {item.ready ? (
+                          <span className="text-emerald-700">✓ prêt</span>
+                        ) : (
+                          <span className="text-stone-400">en cuisine</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </details>
   );
 }
 

@@ -19,6 +19,14 @@ export const ERROR_CATALOG = {
       en: "This QR code does not match any table. Please ask a waiter for help.",
     },
   },
+  TABLE_INACTIVE: {
+    status: 409,
+    messages: {
+      fr: "Cette table n'est pas encore ouverte. Demandez au personnel de l'ouvrir.",
+      ar: "هذه الطاولة غير مفتوحة بعد. يرجى طلب المساعدة من النادل.",
+      en: "This table is not open yet. Please ask the staff to open it.",
+    },
+  },
   INVALID_NAME: {
     status: 400,
     messages: {
@@ -201,6 +209,118 @@ export const ERROR_CATALOG = {
       fr: "Choisissez un mode de paiement : espèces ou carte.",
       ar: "اختر طريقة الدفع: نقداً أو بالبطاقة.",
       en: "Choose a payment method: cash or card.",
+    },
+  },
+  SESSION_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Aucune addition en cours pour cette table.",
+      ar: "لا يوجد حساب مفتوح لهذه الطاولة.",
+      en: "No open bill for this table.",
+    },
+  },
+  SESSION_CLOSED: {
+    status: 409,
+    messages: {
+      fr: "Cette table est déjà close. Ouvrez une nouvelle addition.",
+      ar: "تم إغلاق هذه الطاولة بالفعل.",
+      en: "This table is already closed.",
+    },
+  },
+  SESSION_NOT_SETTLED: {
+    status: 409,
+    messages: {
+      fr: "Il reste un montant à encaisser avant de clore la table.",
+      ar: "لا يزال هناك مبلغ يجب تحصيله قبل إغلاق الطاولة.",
+      en: "An amount is still unpaid before closing the table.",
+    },
+  },
+  AMOUNT_EXCEEDS_BALANCE: {
+    status: 409,
+    messages: {
+      fr: "Le montant dépasse ce qui reste à payer.",
+      ar: "المبلغ يتجاوز ما تبقى دفعه.",
+      en: "The amount exceeds the remaining balance.",
+    },
+  },
+  INVALID_AMOUNT: {
+    status: 400,
+    messages: {
+      fr: "Montant invalide : indiquez un montant positif.",
+      ar: "مبلغ غير صالح: أدخل مبلغاً موجباً.",
+      en: "Invalid amount: enter a positive value.",
+    },
+  },
+  INVALID_PARTS: {
+    status: 400,
+    messages: {
+      fr: "Indiquez entre 2 et 50 parts.",
+      ar: "أدخل بين 2 و50 حصة.",
+      en: "Enter between 2 and 50 shares.",
+    },
+  },
+  INVALID_SPLIT_MODE: {
+    status: 400,
+    messages: {
+      fr: "Mode de partage inconnu.",
+      ar: "طريقة تقسيم غير معروفة.",
+      en: "Unknown split mode.",
+    },
+  },
+  ORDER_NOT_IN_SESSION: {
+    status: 404,
+    messages: {
+      fr: "Cette commande n'appartient pas à l'addition en cours.",
+      ar: "هذا الطلب لا ينتمي إلى الحساب الحالي.",
+      en: "This order is not part of the current bill.",
+    },
+  },
+  INVALID_PHONE: {
+    status: 400,
+    messages: {
+      fr: "Numéro de téléphone invalide (8 à 15 chiffres).",
+      ar: "رقم هاتف غير صالح (من 8 إلى 15 رقماً).",
+      en: "Invalid phone number (8 to 15 digits).",
+    },
+  },
+  LOYALTY_NOT_FOUND: {
+    status: 404,
+    messages: {
+      fr: "Aucun compte fidélité pour ce numéro.",
+      ar: "لا يوجد حساب ولاء لهذا الرقم.",
+      en: "No loyalty account for this number.",
+    },
+  },
+  NO_REWARD_AVAILABLE: {
+    status: 409,
+    messages: {
+      fr: "Aucune récompense disponible pour ce compte.",
+      ar: "لا توجد مكافأة متاحة لهذا الحساب.",
+      en: "No reward available on this account.",
+    },
+  },
+  LOYALTY_ALREADY_CREDITED: {
+    status: 409,
+    messages: {
+      fr: "Cette commande a déjà été comptée pour la fidélité.",
+      ar: "تم احتساب هذا الطلب مسبقاً في برنامج الولاء.",
+      en: "This order was already counted for loyalty.",
+    },
+  },
+  LOYALTY_UNAVAILABLE: {
+    status: 503,
+    messages: {
+      fr: "La fidélité est momentanément indisponible. Votre commande reste valable.",
+      ar: "برنامج الولاء غير متاح حالياً. طلبك ما زال صالحاً.",
+      en: "Loyalty is temporarily unavailable. Your order is still valid.",
+    },
+  },
+  INVALID_SIGNATURE: {
+    status: 401,
+    messages: {
+      fr: "Signature de paiement invalide.",
+      ar: "توقيع الدفع غير صالح.",
+      en: "Invalid payment signature.",
     },
   },
   SERVICE_KEY_MISSING: {

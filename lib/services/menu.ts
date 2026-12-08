@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import type {
+  DietaryTagView,
   Language,
   MenuCategoryView,
   MenuImageVariants,
@@ -9,7 +10,8 @@ import type {
 } from "@/types/app";
 import { tokenSchema } from "@/lib/validators/order";
 import { AppError } from "@/lib/errors/app-error";
-import { logServerError } from "@/lib/logger";
+import { logServerError, logServerWarning } from "@/lib/logger";
+import { getLoyaltyPepper } from "@/lib/env";
 
 function toImageVariants(value: unknown): MenuImageVariants | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -22,6 +24,74 @@ function toImageVariants(value: unknown): MenuImageVariants | null {
     return null;
   }
   return { thumb: raw.thumb, card: raw.card, full: raw.full };
+}
+
+/** Items uploaded before the variants column keep a single full-size file. */
+function legacyVariants(imageUrl: string | null): MenuImageVariants | null {
+  if (!imageUrl) return null;
+  return { thumb: imageUrl, card: imageUrl, full: imageUrl };
+}
+
+type DietaryTagRow = {
+  id: string;
+  code: string;
+  kind: string;
+  name_fr: string;
+  name_ar: string;
+  name_en: string;
+  position: number;
+};
+
+function tagName(tag: DietaryTagRow, language: Language): string {
+  if (language === "ar") return tag.name_ar;
+  if (language === "en") return tag.name_en;
+  return tag.name_fr;
+}
+
+/**
+ * Allergens and diets per dish. A missing migration (or a read error) must not
+ * take the whole menu down: the dishes simply show without badges.
+ */
+async function loadDietaryTags(
+  supabase: SupabaseClient<Database>,
+  itemIds: string[],
+  language: Language,
+): Promise<Map<string, DietaryTagView[]>> {
+  const result = new Map<string, DietaryTagView[]>();
+  if (itemIds.length === 0) return result;
+
+  const [links, tags] = await Promise.all([
+    supabase.from("menu_item_tags").select("menu_item_id, tag_id").in("menu_item_id", itemIds),
+    supabase
+      .from("dietary_tags")
+      .select("id, code, kind, name_fr, name_ar, name_en, position")
+      .order("position", { ascending: true }),
+  ]);
+
+  if (links.error || tags.error) {
+    logServerWarning("menu.loadDietaryTags", "Dietary tags unavailable", {
+      message: (links.error ?? tags.error)?.message,
+    });
+    return result;
+  }
+
+  const tagById = new Map((tags.data as DietaryTagRow[]).map((tag) => [tag.id, tag]));
+
+  for (const link of links.data) {
+    const tag = tagById.get(link.tag_id);
+    if (!tag) continue;
+
+    const list = result.get(link.menu_item_id) ?? [];
+    list.push({
+      id: tag.id,
+      code: tag.code,
+      kind: tag.kind === "allergen" ? "allergen" : "diet",
+      name: tagName(tag, language),
+    });
+    result.set(link.menu_item_id, list);
+  }
+
+  return result;
 }
 
 /**
@@ -60,6 +130,18 @@ export async function getMenuByToken(
     throw new AppError("INTERNAL_ERROR", { internalMessage: categoriesError.message });
   }
 
+  const { data: settings } = await supabase
+    .from("restaurants")
+    .select("loyalty_reward_threshold")
+    .eq("id", table.restaurant_id)
+    .maybeSingle();
+
+  const loyalty = {
+    // Without the server pepper, hashes cannot be produced: hide the opt-in.
+    enabled: getLoyaltyPepper() !== null,
+    threshold: settings?.loyalty_reward_threshold ?? 8,
+  };
+
   const categoryIds = categories.map((category) => category.id);
   if (categoryIds.length === 0) {
     return {
@@ -70,6 +152,7 @@ export async function getMenuByToken(
       },
       table: { id: table.id, number: table.number },
       language,
+      loyalty,
       categories: [],
     };
   }
@@ -88,6 +171,11 @@ export async function getMenuByToken(
     throw new AppError("INTERNAL_ERROR", { internalMessage: itemsError.message });
   }
 
+  const tagsByItem = await loadDietaryTags(
+    supabase,
+    items.map((item) => item.id),
+    language,
+  );
   const itemsByCategory = new Map<string, MenuItemView[]>();
 
   for (const item of items) {
@@ -98,8 +186,10 @@ export async function getMenuByToken(
       description: item.description_fr,
       price: Number(item.price),
       imageUrl: item.image_url,
-      imageVariants: toImageVariants(item.image_variants),
+      // Legacy rows only have image_url: reuse it instead of hiding the photo.
+      imageVariants: toImageVariants(item.image_variants) ?? legacyVariants(item.image_url),
       imageBlur: item.image_blur,
+      dietaryTags: tagsByItem.get(item.id) ?? [],
       available: item.available,
       position: item.position,
     };
@@ -126,6 +216,7 @@ export async function getMenuByToken(
     },
     table: { id: table.id, number: table.number },
     language,
+    loyalty,
     categories: mappedCategories,
   };
 }
@@ -140,6 +231,43 @@ export interface StaffMenuCategoryView {
   id: string;
   name: string;
   items: StaffMenuItemView[];
+}
+
+export interface StaffAvailabilityItem {
+  id: string;
+  name: string;
+  available: boolean;
+}
+
+export interface StaffAvailabilityCategory {
+  id: string;
+  name: string;
+  items: StaffAvailabilityItem[];
+}
+
+/** Every dish (including sold-out) for the one-gesture rupture panel. */
+export async function listStaffAvailability(
+  supabase: SupabaseClient<Database>,
+): Promise<StaffAvailabilityCategory[]> {
+  const { data, error } = await supabase
+    .from("categories")
+    .select("id, name_fr, position, menu_items(id, name_fr, available, position)")
+    .order("position", { ascending: true });
+
+  if (error) {
+    logServerError("menu.listStaffAvailability", error);
+    throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
+  }
+
+  return data
+    .map((category) => ({
+      id: category.id,
+      name: category.name_fr,
+      items: (category.menu_items ?? [])
+        .sort((a, b) => a.position - b.position)
+        .map((item) => ({ id: item.id, name: item.name_fr, available: item.available })),
+    }))
+    .filter((category) => category.items.length > 0);
 }
 
 /**

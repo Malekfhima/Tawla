@@ -3,12 +3,19 @@ import type { Database } from "@/types/database";
 import type { MenuImageVariants, Tables } from "@/types/app";
 import type { CategoryInput, MenuItemInput } from "@/lib/validators/menu";
 import { AppError } from "@/lib/errors/app-error";
-import { logServerError } from "@/lib/logger";
+import { logServerError, logServerWarning } from "@/lib/logger";
 import { getPrimaryRestaurant, type Restaurant } from "@/lib/services/restaurant";
 
 export type CategoryRow = Tables<"categories">;
 export type MenuItemRow = Tables<"menu_items">;
-export type AdminCategory = CategoryRow & { items: MenuItemRow[] };
+export type DietaryTagRow = Tables<"dietary_tags">;
+export type AdminMenuItem = MenuItemRow & { tagIds: string[] };
+
+/** PostgREST (PGRST205) and PostgreSQL (42P01) missing-table codes. */
+function isMissingTable(code: string | undefined): boolean {
+  return code === "PGRST205" || code === "42P01";
+}
+export type AdminCategory = CategoryRow & { items: AdminMenuItem[] };
 
 /** Result of the server-side upload, ready to persist on menu_items. */
 export interface MenuImagePayload {
@@ -28,6 +35,7 @@ function imageColumns(image: MenuImagePayload | null) {
 export interface AdminMenu {
   restaurant: Restaurant;
   categories: AdminCategory[];
+  tags: DietaryTagRow[];
 }
 
 export async function listAdminMenu(supabase: SupabaseClient<Database>): Promise<AdminMenu> {
@@ -61,13 +69,85 @@ export async function listAdminMenu(supabase: SupabaseClient<Database>): Promise
     items = data;
   }
 
+  // C1 migration may still be pending: the menu must stay editable without it.
+  const tagsResult = await supabase
+    .from("dietary_tags")
+    .select("*")
+    .order("position", { ascending: true });
+
+  let tags: DietaryTagRow[] = [];
+  if (tagsResult.error) {
+    if (isMissingTable(tagsResult.error.code)) {
+      logServerWarning("admin-menu.list.tags", "Dietary tags table missing (migration pending)");
+    } else {
+      logServerError("admin-menu.list.tags", tagsResult.error);
+      throw new AppError("INTERNAL_ERROR", { internalMessage: tagsResult.error.message });
+    }
+  } else {
+    tags = tagsResult.data;
+  }
+
+  const tagIdsByItem = new Map<string, string[]>();
+  const itemIds = items.map((item) => item.id);
+  if (itemIds.length > 0 && tags.length > 0) {
+    const { data: links, error: linksError } = await supabase
+      .from("menu_item_tags")
+      .select("menu_item_id, tag_id")
+      .in("menu_item_id", itemIds);
+
+    if (linksError) {
+      logServerError("admin-menu.list.itemTags", linksError);
+      throw new AppError("INTERNAL_ERROR", { internalMessage: linksError.message });
+    }
+
+    for (const link of links) {
+      const list = tagIdsByItem.get(link.menu_item_id) ?? [];
+      list.push(link.tag_id);
+      tagIdsByItem.set(link.menu_item_id, list);
+    }
+  }
+
   return {
     restaurant,
+    tags,
     categories: categories.map((category) => ({
       ...category,
-      items: items.filter((item) => item.category_id === category.id),
+      items: items
+        .filter((item) => item.category_id === category.id)
+        .map((item) => ({ ...item, tagIds: tagIdsByItem.get(item.id) ?? [] })),
     })),
   };
+}
+
+/** Replaces a dish's allergen/diet assignments (admin RLS on menu_item_tags). */
+async function setMenuItemTags(
+  supabase: SupabaseClient<Database>,
+  itemId: string,
+  tagIds: string[],
+): Promise<void> {
+  const unique = [...new Set(tagIds)];
+  // No tag selected: nothing to write. Also keeps item creation working while
+  // the dietary_tags migration is still pending.
+  if (unique.length === 0) return;
+
+  const { error: deleteError } = await supabase
+    .from("menu_item_tags")
+    .delete()
+    .eq("menu_item_id", itemId);
+
+  if (deleteError) {
+    logServerError("admin-menu.setMenuItemTags.clear", deleteError);
+    throw new AppError("INTERNAL_ERROR", { internalMessage: deleteError.message });
+  }
+
+  const { error: insertError } = await supabase
+    .from("menu_item_tags")
+    .insert(unique.map((tagId) => ({ menu_item_id: itemId, tag_id: tagId })));
+
+  if (insertError) {
+    logServerError("admin-menu.setMenuItemTags.insert", insertError);
+    throw new AppError("INTERNAL_ERROR", { internalMessage: insertError.message });
+  }
 }
 
 async function nextCategoryPosition(
@@ -182,9 +262,10 @@ export async function createMenuItem(
   image: MenuImagePayload | null,
 ): Promise<string> {
   const position = await nextItemPosition(supabase, input.category_id);
+  const { tag_ids: tagIds, ...fields } = input;
   const { data, error } = await supabase
     .from("menu_items")
-    .insert({ ...input, position, ...imageColumns(image), available: true })
+    .insert({ ...fields, position, ...imageColumns(image), available: true })
     .select("id")
     .single();
 
@@ -193,6 +274,7 @@ export async function createMenuItem(
     throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
   }
 
+  await setMenuItemTags(supabase, data.id, tagIds);
   return data.id;
 }
 
@@ -206,10 +288,11 @@ export async function updateMenuItem(
   input: MenuItemInput,
   image?: MenuImagePayload | null,
 ): Promise<void> {
+  const { tag_ids: tagIds, ...fields } = input;
   const { error } = await supabase
     .from("menu_items")
     .update({
-      ...input,
+      ...fields,
       ...(image === undefined ? {} : imageColumns(image)),
     })
     .eq("id", itemId);
@@ -218,6 +301,8 @@ export async function updateMenuItem(
     logServerError("admin-menu.updateMenuItem", error);
     throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
   }
+
+  await setMenuItemTags(supabase, itemId, tagIds);
 }
 
 /** Existing image URLs of an item, used before replacing or clearing them. */

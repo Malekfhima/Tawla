@@ -46,6 +46,7 @@ export const menuItemInputSchema = z
     name_en: localizedNameSchema,
     description_fr: descriptionSchema,
     price: priceSchema,
+    tag_ids: z.array(z.uuid("Allergène invalide.")).max(20).default([]),
   })
   .strict();
 

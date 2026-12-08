@@ -59,3 +59,27 @@ export function isPublicEnvConfigured(): boolean {
     return false;
   }
 }
+
+/**
+ * Pepper for loyalty phone hashing. Server-only and required: without it the
+ * loyalty program stays disabled rather than storing a weak hash.
+ */
+export function getLoyaltyPepper(): string | null {
+  const value = process.env.LOYALTY_HASH_PEPPER;
+  return value && value.length >= 32 ? value : null;
+}
+
+/** Shared secret used to verify payment provider webhooks. Fail closed. */
+export function getPaymentWebhookSecret(): string | null {
+  const value = process.env.PAYMENT_WEBHOOK_SECRET;
+  return value && value.length >= 32 ? value : null;
+}
+
+/**
+ * Selected gateway. Only the fake provider is implemented for now; the real
+ * one (Konnect, Flouci…) will be added behind the same interface after its
+ * current conditions are verified.
+ */
+export function getPaymentProviderName(): "fake" | "disabled" {
+  return process.env.PAYMENT_PROVIDER === "fake" ? "fake" : "disabled";
+}

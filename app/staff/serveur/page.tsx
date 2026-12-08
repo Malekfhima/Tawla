@@ -2,8 +2,15 @@ import { createClient } from "@/lib/supabase/server";
 import { requireSpacePage } from "@/lib/auth/session";
 import { listActiveOrders } from "@/lib/services/orders";
 import { listOpenServiceRequests } from "@/lib/services/service-requests";
-import { getStaffMenu, type StaffMenuCategoryView } from "@/lib/services/menu";
+import {
+  getStaffMenu,
+  listStaffAvailability,
+  type StaffAvailabilityCategory,
+  type StaffMenuCategoryView,
+} from "@/lib/services/menu";
 import { listTableNumbers, type TableNumberView } from "@/lib/services/tables";
+import { listTodayFloor, type FloorTableView } from "@/lib/services/floor";
+import { getRestaurantSettings } from "@/lib/services/settings";
 import { ServiceBoard } from "@/components/staff/ServiceBoard";
 import { StaffHeader } from "@/components/staff/StaffHeader";
 import { isAppError } from "@/lib/errors/app-error";
@@ -19,6 +26,10 @@ export default async function ServicePage() {
   let initialRequests: ServiceRequestView[] = [];
   let tables: TableNumberView[] = [];
   let menu: StaffMenuCategoryView[] = [];
+  let availability: StaffAvailabilityCategory[] = [];
+  let todayFloor: FloorTableView[] = [];
+  let waitWarnMinutes = 8;
+  let waitLateMinutes = 15;
   let loadError: string | null = null;
 
   try {
@@ -43,11 +54,18 @@ export default async function ServicePage() {
     const supabase = await createClient();
     tables = await listTableNumbers(supabase);
     menu = await getStaffMenu(supabase);
+    availability = await listStaffAvailability(supabase);
+    todayFloor = await listTodayFloor(supabase);
+    const settings = await getRestaurantSettings(supabase);
+    waitWarnMinutes = settings.waitWarnMinutes;
+    waitLateMinutes = settings.waitLateMinutes;
   } catch (error) {
     // Without the menu the assisted-order form is hidden, the rest still works.
     logServerError("page.staff.service.composer", error);
     tables = [];
     menu = [];
+    availability = [];
+    todayFloor = [];
   }
 
   return (
@@ -70,6 +88,10 @@ export default async function ServicePage() {
           role={session.role}
           tables={tables}
           menu={menu}
+          availability={availability}
+          todayFloor={todayFloor}
+          waitWarnMinutes={waitWarnMinutes}
+          waitLateMinutes={waitLateMinutes}
         />
       )}
     </main>

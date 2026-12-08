@@ -32,6 +32,17 @@ export interface MenuImageVariants {
   full: string;
 }
 
+export const DIETARY_TAG_KINDS = ["allergen", "diet"] as const;
+export type DietaryTagKind = (typeof DIETARY_TAG_KINDS)[number];
+
+export interface DietaryTagView {
+  id: string;
+  code: string;
+  kind: DietaryTagKind;
+  /** Already translated for the menu language. */
+  name: string;
+}
+
 export interface MenuItemView {
   id: string;
   categoryId: string;
@@ -41,6 +52,7 @@ export interface MenuItemView {
   imageUrl: string | null;
   imageVariants: MenuImageVariants | null;
   imageBlur: string | null;
+  dietaryTags: DietaryTagView[];
   available: boolean;
   position: number;
 }
@@ -63,6 +75,10 @@ export interface MenuView {
     number: number;
   };
   language: Language;
+  loyalty: {
+    enabled: boolean;
+    threshold: number;
+  };
   categories: MenuCategoryView[];
 }
 
@@ -154,10 +170,87 @@ export interface ActiveOrderView {
   waitingMinutes: number;
 }
 
+export const PAYMENT_METHODS_ALL = ["cash", "card", "online"] as const;
+export type PaymentMethodAll = (typeof PAYMENT_METHODS_ALL)[number];
+
+export interface BillOrderItemView {
+  name: string;
+  quantity: number;
+  shared: boolean;
+}
+
+export interface BillOrderView {
+  id: string;
+  code: string | null;
+  personName: string;
+  status: OrderStatus;
+  total: number;
+  paid: number;
+  items: BillOrderItemView[];
+}
+
+export interface BillPaymentView {
+  id: string;
+  orderId: string | null;
+  method: PaymentMethodAll;
+  amount: number;
+  tip: number;
+  status: "pending" | "paid" | "failed";
+  createdAt: string;
+}
+
+export interface BillView {
+  sessionId: string;
+  tableNumber: number;
+  restaurantName: string;
+  currency: string;
+  openedAt: string;
+  closedAt: string | null;
+  total: number;
+  paid: number;
+  remaining: number;
+  orders: BillOrderView[];
+  payments: BillPaymentView[];
+}
+
+export type BillSplitMode = "equal" | "person" | "item";
+
+export interface BillShareView {
+  label: string;
+  amount: number;
+}
+
+export interface BillSplitView {
+  mode: BillSplitMode;
+  total: number;
+  shares: BillShareView[];
+}
+
+export interface OpenTableSessionView {
+  id: string;
+  tableId: string;
+  tableNumber: number;
+  openedAt: string;
+}
+
+export interface LoyaltyEarnResult {
+  stamps: number;
+  threshold: number;
+  rewardsAvailable: number;
+}
+
+export interface RestaurantSettings {
+  loyaltyRewardThreshold: number;
+  retentionDays: number;
+  waitWarnMinutes: number;
+  waitLateMinutes: number;
+}
+
 export interface TableWithStats {
   id: string;
   number: number;
   token: string;
+  active: boolean;
   qrPath: string;
 }
 
@@ -167,5 +260,6 @@ export interface DailyStats {
   orderCount: number;
   topDishes: Array<{ name: string; quantity: number }>;
   averagePreparationMinutes: number | null;
+  cancellations: { count: number; topReason: string | null };
   currency: string;
 }

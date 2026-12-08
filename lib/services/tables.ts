@@ -17,9 +17,10 @@ export async function listTables(
 ): Promise<TableWithStats[]> {
   const restaurant = await getPrimaryRestaurant(supabase);
 
+  // `select *` tolerates a pending migration (tables.active).
   const { data, error } = await supabase
     .from("tables")
-    .select("id, number, token")
+    .select("*")
     .eq("restaurant_id", restaurant.id)
     .order("number", { ascending: true });
 
@@ -30,6 +31,7 @@ export async function listTables(
 
   return data.map((table) => ({
     ...table,
+    active: (table as { active?: boolean }).active ?? true,
     qrPath: `/admin/tables/${table.id}/qr`,
   }));
 }
@@ -116,6 +118,7 @@ export async function getTableForQr(
 export interface TableNumberView {
   id: string;
   number: number;
+  active: boolean;
 }
 
 /** Numbers only: the QR token never travels to the floor staff screens. */
@@ -126,7 +129,7 @@ export async function listTableNumbers(
 
   const { data, error } = await supabase
     .from("tables")
-    .select("id, number")
+    .select("*")
     .eq("restaurant_id", restaurant.id)
     .order("number", { ascending: true });
 
@@ -135,5 +138,9 @@ export async function listTableNumbers(
     throw new AppError("INTERNAL_ERROR", { internalMessage: error.message });
   }
 
-  return data;
+  return data.map((table) => ({
+    id: table.id,
+    number: table.number,
+    active: (table as { active?: boolean }).active ?? true,
+  }));
 }

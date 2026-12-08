@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireSpacePage } from "@/lib/auth/session";
 import { listActiveOrders } from "@/lib/services/orders";
+import { getRestaurantSettings } from "@/lib/services/settings";
 import { KitchenBoard } from "@/components/staff/KitchenBoard";
 import { StaffHeader } from "@/components/staff/StaffHeader";
 import { isAppError } from "@/lib/errors/app-error";
@@ -13,11 +14,16 @@ export default async function KitchenPage() {
   const session = await requireSpacePage("kitchen", "/staff/cuisine");
 
   let initialOrders: ActiveOrderView[] = [];
+  let waitWarnMinutes = 8;
+  let waitLateMinutes = 15;
   let loadError: string | null = null;
 
   try {
     const supabase = await createClient();
     initialOrders = await listActiveOrders(supabase);
+    const settings = await getRestaurantSettings(supabase);
+    waitWarnMinutes = settings.waitWarnMinutes;
+    waitLateMinutes = settings.waitLateMinutes;
   } catch (error) {
     logServerError("page.staff.kitchen", error);
     loadError = isAppError(error)
@@ -39,7 +45,12 @@ export default async function KitchenPage() {
           {loadError}
         </p>
       ) : (
-        <KitchenBoard initialOrders={initialOrders} role={session.role} />
+        <KitchenBoard
+          initialOrders={initialOrders}
+          role={session.role}
+          waitWarnMinutes={waitWarnMinutes}
+          waitLateMinutes={waitLateMinutes}
+        />
       )}
     </main>
   );

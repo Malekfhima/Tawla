@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ORDER_STATUSES } from "@/types/app";
+import { loyaltyOptInSchema } from "@/lib/validators/loyalty";
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -77,6 +78,8 @@ export const createOrderSchema = z
       .min(1, "Ajoutez au moins un article.")
       .max(30, "Maximum 30 lignes par commande."),
     note: orderNoteSchema,
+    /** Optional loyalty opt-in: explicit consent, hashed before storage. */
+    loyalty: loyaltyOptInSchema.optional(),
   })
   .strict();
 

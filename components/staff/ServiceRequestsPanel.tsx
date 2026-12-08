@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRealtimeServiceRequests } from "@/lib/hooks/useRealtimeServiceRequests";
 import { handleServiceRequestAction } from "@/app/staff/actions";
 import type { ServiceRequestType, ServiceRequestView } from "@/types/app";
@@ -29,29 +29,6 @@ function waitingLabel(createdAt: string, now: number): string {
   return minutes < 1 ? "à l'instant" : `${minutes} min`;
 }
 
-/** Two short tones; browsers only allow audio after a user gesture. */
-function playChime(context: AudioContext): void {
-  for (const [offset, frequency] of [
-    [0, 880],
-    [0.18, 1180],
-  ] as const) {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const start = context.currentTime + offset;
-
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(frequency, start);
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
-
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start(start);
-    oscillator.stop(start + 0.32);
-  }
-}
-
 interface ServiceRequestsPanelProps {
   initialRequests: ServiceRequestView[];
 }
@@ -61,44 +38,12 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
   const [now, setNow] = useState(() => Date.now());
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const audioRef = useRef<AudioContext | null>(null);
-  const knownIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    const ids = new Set(requests.map((request) => request.id));
-    const known = knownIdsRef.current;
-    knownIdsRef.current = ids;
-
-    // No chime on first load, only when a genuinely new request arrives.
-    if (!known || !soundEnabled) return;
-    if (!requests.some((request) => !known.has(request.id))) return;
-
-    const context = audioRef.current;
-    if (!context) return;
-    if (context.state === "suspended") void context.resume();
-    playChime(context);
-  }, [requests, soundEnabled]);
-
-  function enableSound(): void {
-    const AudioContextClass =
-      window.AudioContext ??
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-
-    if (!AudioContextClass) return;
-
-    if (!audioRef.current) {
-      audioRef.current = new AudioContextClass();
-    }
-    void audioRef.current.resume();
-    setSoundEnabled(true);
-  }
 
   function markHandled(request: ServiceRequestView): void {
     setError(null);
@@ -151,18 +96,6 @@ export function ServiceRequestsPanel({ initialRequests }: ServiceRequestsPanelPr
                 ? "Reconnexion…"
                 : "Connexion…"}
           </span>
-          <button
-            type="button"
-            onClick={enableSound}
-            aria-pressed={soundEnabled}
-            className={`inline-flex min-h-11 items-center rounded-lg border px-3 font-semibold ${
-              soundEnabled
-                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                : "border-stone-300 hover:bg-stone-100"
-            }`}
-          >
-            {soundEnabled ? "🔊 Son activé" : "🔈 Activer le son"}
-          </button>
         </div>
       </header>
 

@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getMenuByToken } from "@/lib/services/menu";
 import { parseLanguage } from "@/lib/http";
@@ -30,7 +31,9 @@ export default async function TablePage({
 }) {
   const { token } = await params;
   const { lang } = await searchParams;
-  const language = parseLanguage(lang);
+  // Explicit ?lang= wins, then the remembered cookie, then French.
+  const cookieLanguage = (await cookies()).get("tawla_lang")?.value;
+  const language = parseLanguage(lang ?? cookieLanguage ?? null);
 
   let menu = null;
 

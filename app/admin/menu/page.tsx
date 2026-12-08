@@ -1,5 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
-import { listAdminMenu, type AdminCategory, type MenuItemRow } from "@/lib/services/admin-menu";
+import {
+  listAdminMenu,
+  type AdminCategory,
+  type AdminMenuItem,
+  type DietaryTagRow,
+  type MenuItemRow,
+} from "@/lib/services/admin-menu";
 import { isAppError } from "@/lib/errors/app-error";
 import { logServerError } from "@/lib/logger";
 import { ActionForm } from "@/components/admin/ActionForm";
@@ -21,6 +27,16 @@ const inputClass = "mt-1 w-full rounded-lg border border-stone-300 px-2.5 py-1.5
 const labelClass = "block text-xs font-semibold text-stone-600";
 const smallButton =
   "rounded-md border border-stone-300 px-2 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-50";
+
+/** Admin list shows a 320px thumbnail, falling back to the legacy full URL. */
+function thumbnailUrl(item: MenuItemRow): string | null {
+  const variants = item.image_variants;
+  if (variants && typeof variants === "object" && !Array.isArray(variants)) {
+    const thumb = (variants as Record<string, unknown>).thumb;
+    if (typeof thumb === "string") return thumb;
+  }
+  return item.image_url;
+}
 
 function TranslationFields({
   defaults,
@@ -54,13 +70,18 @@ function TranslationFields({
 
 function ItemFormFields({
   categories,
+  tags,
   item,
   lockedCategoryId,
 }: {
   categories: AdminCategory[];
-  item?: MenuItemRow;
+  tags: DietaryTagRow[];
+  item?: AdminMenuItem;
   lockedCategoryId?: string;
 }) {
+  const selectedTags = new Set(item?.tagIds ?? []);
+  const allergens = tags.filter((tag) => tag.kind === "allergen");
+  const diets = tags.filter((tag) => tag.kind === "diet");
   return (
     <div className="space-y-2">
       <TranslationFields
@@ -126,6 +147,44 @@ function ItemFormFields({
           className={inputClass}
         />
       </label>
+
+      <fieldset className="rounded-lg border border-stone-200 p-2">
+        <legend className="px-1 text-xs font-semibold text-stone-600">
+          Contient (allergènes)
+        </legend>
+        <div className="flex flex-wrap gap-3">
+          {allergens.map((tag) => (
+            <label key={tag.id} className="flex min-h-9 items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                name="tag_ids"
+                value={tag.id}
+                defaultChecked={selectedTags.has(tag.id)}
+                className="h-4 w-4 rounded border-stone-300"
+              />
+              {tag.name_fr}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="rounded-lg border border-stone-200 p-2">
+        <legend className="px-1 text-xs font-semibold text-stone-600">Convient à (régimes)</legend>
+        <div className="flex flex-wrap gap-3">
+          {diets.map((tag) => (
+            <label key={tag.id} className="flex min-h-9 items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                name="tag_ids"
+                value={tag.id}
+                defaultChecked={selectedTags.has(tag.id)}
+                className="h-4 w-4 rounded border-stone-300"
+              />
+              {tag.name_fr}
+            </label>
+          ))}
+        </div>
+      </fieldset>
     </div>
   );
 }
@@ -183,7 +242,7 @@ export default async function AdminMenuPage() {
             successMessage="Plat créé."
             className="mt-3 space-y-3"
           >
-            <ItemFormFields categories={menu.categories} />
+            <ItemFormFields categories={menu.categories} tags={menu.tags} />
           </ActionForm>
         )}
       </section>
@@ -250,10 +309,10 @@ export default async function AdminMenuPage() {
               <article key={item.id} className="rounded-xl border border-stone-200 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    {item.image_url && (
+                    {thumbnailUrl(item) && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={item.image_url}
+                        src={thumbnailUrl(item) ?? undefined}
                         alt={`Photo de ${item.name_fr}`}
                         width={320}
                         height={240}
@@ -326,7 +385,7 @@ export default async function AdminMenuPage() {
                     className="mt-3 space-y-3"
                   >
                     <input type="hidden" name="id" value={item.id} />
-                    <ItemFormFields categories={menu.categories} item={item} />
+                    <ItemFormFields categories={menu.categories} tags={menu.tags} item={item} />
                   </ActionForm>
                 </details>
               </article>
@@ -343,7 +402,11 @@ export default async function AdminMenuPage() {
               successMessage="Plat créé."
               className="mt-3 space-y-3"
             >
-              <ItemFormFields categories={menu.categories} lockedCategoryId={category.id} />
+              <ItemFormFields
+                categories={menu.categories}
+                tags={menu.tags}
+                lockedCategoryId={category.id}
+              />
             </ActionForm>
           </details>
         </section>

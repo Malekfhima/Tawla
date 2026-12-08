@@ -6,6 +6,7 @@ import {
   type StaffSpace,
 } from "@/lib/auth/permissions";
 import type { StaffRole } from "@/types/app";
+import { StaffAlerts } from "@/components/staff/StaffAlerts";
 
 const NAV_BASE =
   "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold border";
@@ -41,6 +42,7 @@ export function StaffHeader({ title, role, email, currentSpace }: StaffHeaderPro
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <StaffAlerts />
           <Link href="/" className={`${NAV_BASE} ${NAV_IDLE}`}>
             Accueil
           </Link>

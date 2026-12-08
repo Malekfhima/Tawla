@@ -4,7 +4,7 @@ import type { Tables } from "@/types/app";
 import { AppError } from "@/lib/errors/app-error";
 import { logServerError } from "@/lib/logger";
 
-export type Restaurant = Tables<"restaurants">;
+export type Restaurant = Pick<Tables<"restaurants">, "id" | "name" | "currency">;
 
 /**
  * Single-tenant app: the staff table has no restaurant_id, so we operate on

@@ -2,9 +2,12 @@ import { AppError } from "@/lib/errors/app-error";
 import type { ErrorCode } from "@/lib/errors/catalog";
 
 const RPC_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
+  { fragment: "table_inactive", code: "TABLE_INACTIVE" },
   { fragment: "invalid_table", code: "INVALID_TABLE" },
   { fragment: "invalid_name", code: "INVALID_NAME" },
   { fragment: "invalid_items", code: "INVALID_ITEMS" },
+  { fragment: "invalid_item", code: "INVALID_INPUT" },
+  { fragment: "invalid_item", code: "INVALID_INPUT" },
   { fragment: "invalid_note", code: "INVALID_INPUT" },
   { fragment: "invalid_quantity", code: "INVALID_QUANTITY" },
   { fragment: "item_unavailable", code: "ITEM_UNAVAILABLE" },
@@ -30,6 +33,7 @@ const SERVICE_REQUEST_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
  * staff edition, staff creation, table view, service cancellation).
  */
 const ORDER_ACTION_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
+  { fragment: "table_inactive", code: "TABLE_INACTIVE" },
   { fragment: "invalid_table", code: "INVALID_TABLE" },
   { fragment: "order_not_found", code: "ORDER_NOT_FOUND" },
   { fragment: "order_not_cancellable", code: "ORDER_NOT_CANCELLABLE" },
@@ -38,11 +42,24 @@ const ORDER_ACTION_ERRORS: Array<{ fragment: string; code: ErrorCode }> = [
   { fragment: "invalid_payment_method", code: "INVALID_PAYMENT_METHOD" },
   { fragment: "invalid_name", code: "INVALID_NAME" },
   { fragment: "invalid_items", code: "INVALID_ITEMS" },
+  { fragment: "invalid_item", code: "INVALID_INPUT" },
   { fragment: "invalid_quantity", code: "INVALID_QUANTITY" },
   { fragment: "invalid_note", code: "INVALID_INPUT" },
   { fragment: "item_unavailable", code: "ITEM_UNAVAILABLE" },
   { fragment: "not_staff", code: "FORBIDDEN" },
   { fragment: "service_rate_limited", code: "SERVICE_RATE_LIMITED" },
+  { fragment: "session_not_found", code: "SESSION_NOT_FOUND" },
+  { fragment: "session_closed", code: "SESSION_CLOSED" },
+  { fragment: "session_not_settled", code: "SESSION_NOT_SETTLED" },
+  { fragment: "amount_exceeds_balance", code: "AMOUNT_EXCEEDS_BALANCE" },
+  { fragment: "invalid_amount", code: "INVALID_AMOUNT" },
+  { fragment: "invalid_parts", code: "INVALID_PARTS" },
+  { fragment: "invalid_split_mode", code: "INVALID_SPLIT_MODE" },
+  { fragment: "order_not_in_session", code: "ORDER_NOT_IN_SESSION" },
+  { fragment: "loyalty_not_found", code: "LOYALTY_NOT_FOUND" },
+  { fragment: "no_reward_available", code: "NO_REWARD_AVAILABLE" },
+  { fragment: "loyalty_already_credited", code: "LOYALTY_ALREADY_CREDITED" },
+  { fragment: "invalid_phone_hash", code: "INVALID_PHONE" },
 ];
 
 /** Maps any order-related RPC failure without leaking SQL details. */

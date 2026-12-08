@@ -73,3 +73,8 @@ export function canMarkItemsReady(role: StaffRole): boolean {
 export function canHandleServiceRequests(role: StaffRole): boolean {
   return role === "waiter" || role === "admin";
 }
+
+/** Cash/card collection, table closing and loyalty redemption: floor staff. */
+export function canHandlePayments(role: StaffRole): boolean {
+  return role === "waiter" || role === "admin";
+}

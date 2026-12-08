@@ -42,7 +42,7 @@ export default async function AdminDashboardPage() {
         </p>
       ) : (
         <>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               label="Ventes du jour"
               value={`${stats.salesTotal.toFixed(2)} ${stats.currency}`}
@@ -65,6 +65,11 @@ export default async function AdminDashboardPage() {
                   ? `${stats.topDishes[0].quantity} unités aujourd'hui`
                   : "Aucune vente aujourd'hui"
               }
+            />
+            <StatCard
+              label="Annulations du jour"
+              value={String(stats.cancellations.count)}
+              hint={stats.cancellations.topReason ?? "Aucun motif enregistré"}
             />
           </div>
 

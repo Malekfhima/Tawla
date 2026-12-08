@@ -45,12 +45,29 @@ function waitingLabel(createdAt: string, now: number): string {
   return minutes < 1 ? "à l'instant" : `${minutes} min`;
 }
 
+function waitMinutes(createdAt: string, now: number): number {
+  return Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 60_000));
+}
+
+function waitTone(minutes: number, warn: number, late: number): string {
+  if (minutes >= late) return "text-red-700 font-bold";
+  if (minutes >= warn) return "text-amber-700 font-semibold";
+  return "text-stone-500";
+}
+
 interface KitchenBoardProps {
   initialOrders: ActiveOrderView[];
   role: StaffRole;
+  waitWarnMinutes?: number;
+  waitLateMinutes?: number;
 }
 
-export function KitchenBoard({ initialOrders, role }: KitchenBoardProps) {
+export function KitchenBoard({
+  initialOrders,
+  role,
+  waitWarnMinutes = 8,
+  waitLateMinutes = 15,
+}: KitchenBoardProps) {
   const { orders, connectionState, refresh } = useRealtimeOrders(initialOrders);
   const [now, setNow] = useState(() => Date.now());
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -190,7 +207,15 @@ export function KitchenBoard({ initialOrders, role }: KitchenBoardProps) {
                           <span className="rounded bg-white px-1.5 py-0.5 font-semibold">
                             {STATUS_LABEL[order.status]}
                           </span>
-                          <span>{waitingLabel(order.createdAt, now)}</span>
+                          <span
+                            className={waitTone(
+                              waitMinutes(order.createdAt, now),
+                              waitWarnMinutes,
+                              waitLateMinutes,
+                            )}
+                          >
+                            {waitingLabel(order.createdAt, now)}
+                          </span>
                         </div>
                       </div>
 

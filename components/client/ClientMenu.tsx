@@ -4,206 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type {
   Language,
+  LoyaltyEarnResult,
   MenuView,
   OrderStatus,
   OrderTrackingView,
 } from "@/types/app";
+import { getClientCopy } from "@/lib/i18n/client";
+import { allergenOptions, filterCategoriesByAllergens } from "@/lib/menu/dietary";
+import { createClient } from "@/lib/supabase/client";
 import { DishImage } from "@/components/client/DishImage";
 import { OrderRating } from "@/components/client/OrderRating";
 import { ServiceRequestButtons } from "@/components/client/ServiceRequestButtons";
+import { TableBill } from "@/components/client/TableBill";
 import { TableOrders } from "@/components/client/TableOrders";
 
 type Step = "menu" | "review" | "tracking";
-
-interface Copy {
-  yourName: string;
-  namePlaceholder: string;
-  privacy: string;
-  menu: string;
-  cart: string;
-  emptyCart: string;
-  note: string;
-  notePlaceholder: string;
-  total: string;
-  send: string;
-  sending: string;
-  add: string;
-  remove: string;
-  modify: string;
-  reviewTitle: string;
-  reviewHint: string;
-  backToMenu: string;
-  orderSent: string;
-  orderLabel: string;
-  liveStatus: string;
-  status: Record<OrderStatus, string>;
-  dishes: string;
-  dishReady: string;
-  dishPending: string;
-  sharedDish: string;
-  forTable: string;
-  sharedHint: string;
-  unavailable: string;
-  items: (count: number) => string;
-  nameRequired: string;
-  genericError: string;
-  retry: string;
-  table: string;
-  eta: (minutes: number) => string;
-  readyAnnouncement: string;
-  cancelOrder: string;
-  cancelling: string;
-  cancelHint: string;
-  cancelledByYou: string;
-  offline: string;
-}
-
-const COPY: Record<Language, Copy> = {
-  fr: {
-    yourName: "Votre prénom",
-    namePlaceholder: "Ex. Amira",
-    privacy: "Nous gardons seulement votre prénom pour la commande.",
-    menu: "La carte",
-    cart: "Votre panier",
-    emptyCart: "Ajoutez des plats depuis la carte.",
-    note: "Remarque pour la cuisine (optionnel)",
-    notePlaceholder: "Sans oignons, pain bien grillé…",
-    total: "Total",
-    send: "Envoyer la commande",
-    sending: "Envoi…",
-    add: "Ajouter",
-    remove: "Retirer",
-    modify: "Modifier",
-    reviewTitle: "Vérifiez votre commande",
-    reviewHint: "Rien n'est encore envoyé. Vous pouvez revenir en arrière.",
-    backToMenu: "Commander autre chose",
-    orderSent: "Commande reçue",
-    orderLabel: "Commande",
-    liveStatus: "Suivi en direct",
-    status: {
-      new: "Reçue en cuisine",
-      preparing: "En préparation",
-      ready: "Prête à servir",
-      served: "Servie",
-      cancelled: "Annulée",
-    },
-    dishes: "Vos plats",
-    dishReady: "Prête",
-    dishPending: "En préparation",
-    sharedDish: "Pour la table",
-    forTable: "Pour la table",
-    sharedHint: "Les plats « pour la table » sont partagés avec vos voisins.",
-    unavailable: "Indisponible",
-    items: (count) => `${count} article${count > 1 ? "s" : ""}`,
-    nameRequired: "Indiquez votre prénom (1 à 40 caractères).",
-    genericError: "Envoi impossible. Vérifiez votre connexion puis réessayez.",
-    retry: "Réessayer",
-    table: "Table",
-    eta: (minutes) => `Prêt dans environ ${minutes} min`,
-    readyAnnouncement: "Votre commande est prête, un serveur l'apporte.",
-    cancelOrder: "Annuler ma commande",
-    cancelling: "Annulation…",
-    cancelHint: "Possible tant que la cuisine ne l'a pas commencée.",
-    cancelledByYou: "Vous avez annulé cette commande.",
-    offline: "Connexion perdue. Nous réessayons automatiquement.",
-  },
-  ar: {
-    yourName: "اسمك",
-    namePlaceholder: "مثال: أميرة",
-    privacy: "نحتفظ باسمك فقط من أجل الطلب.",
-    menu: "القائمة",
-    cart: "سلتك",
-    emptyCart: "أضف أطباقاً من القائمة.",
-    note: "ملاحظة للمطبخ (اختياري)",
-    notePlaceholder: "بدون بصل، خبز محمص…",
-    total: "المجموع",
-    send: "إرسال الطلب",
-    sending: "جارٍ الإرسال…",
-    add: "إضافة",
-    remove: "حذف",
-    modify: "تعديل",
-    reviewTitle: "راجع طلبك",
-    reviewHint: "لم يتم الإرسال بعد. يمكنك الرجوع.",
-    backToMenu: "طلب شيء آخر",
-    orderSent: "تم استلام الطلب",
-    orderLabel: "طلب",
-    liveStatus: "المتابعة المباشرة",
-    status: {
-      new: "تم الاستلام في المطبخ",
-      preparing: "قيد التحضير",
-      ready: "جاهز للتقديم",
-      served: "تم التقديم",
-      cancelled: "ملغى",
-    },
-    dishes: "أطباقك",
-    dishReady: "جاهز",
-    dishPending: "قيد التحضير",
-    sharedDish: "للطاولة",
-    forTable: "للطاولة",
-    sharedHint: "الأطباق «للطاولة» تُشارك مع رفاقك.",
-    unavailable: "غير متوفر",
-    items: (count) => `${count} عناصر`,
-    nameRequired: "أدخل اسمك (من 1 إلى 40 حرفاً).",
-    genericError: "تعذر الإرسال. تحقق من اتصالك ثم أعد المحاولة.",
-    retry: "إعادة المحاولة",
-    table: "طاولة",
-    eta: (minutes) => `جاهز خلال حوالي ${minutes} دقيقة`,
-    readyAnnouncement: "طلبك جاهز، سيجلبه النادل.",
-    cancelOrder: "إلغاء طلبي",
-    cancelling: "جارٍ الإلغاء…",
-    cancelHint: "ممكن ما دام المطبخ لم يبدأ التحضير.",
-    cancelledByYou: "لقد ألغيت هذا الطلب.",
-    offline: "انقطع الاتصال. سنعيد المحاولة تلقائياً.",
-  },
-  en: {
-    yourName: "Your first name",
-    namePlaceholder: "e.g. Amira",
-    privacy: "We only keep your first name for the order.",
-    menu: "Menu",
-    cart: "Your cart",
-    emptyCart: "Add dishes from the menu.",
-    note: "Kitchen note (optional)",
-    notePlaceholder: "No onions, extra toasted bread…",
-    total: "Total",
-    send: "Send order",
-    sending: "Sending…",
-    add: "Add",
-    remove: "Remove",
-    modify: "Edit",
-    reviewTitle: "Check your order",
-    reviewHint: "Nothing has been sent yet. You can go back.",
-    backToMenu: "Order something else",
-    orderSent: "Order received",
-    orderLabel: "Order",
-    liveStatus: "Live status",
-    status: {
-      new: "Received in kitchen",
-      preparing: "Preparing",
-      ready: "Ready to serve",
-      served: "Served",
-      cancelled: "Cancelled",
-    },
-    dishes: "Your dishes",
-    dishReady: "Ready",
-    dishPending: "Preparing",
-    sharedDish: "For the table",
-    forTable: "For the table",
-    sharedHint: "“For the table” dishes are shared with your neighbours.",
-    unavailable: "Unavailable",
-    items: (count) => `${count} item${count > 1 ? "s" : ""}`,
-    nameRequired: "Enter your first name (1 to 40 characters).",
-    genericError: "Could not send. Check your connection and try again.",
-    retry: "Retry",
-    table: "Table",
-    eta: (minutes) => `Ready in about ${minutes} min`,
-    readyAnnouncement: "Your order is ready, a waiter is bringing it.",
-    cancelOrder: "Cancel my order",
-    cancelling: "Cancelling…",
-    cancelHint: "Possible until the kitchen starts it.",
-    cancelledByYou: "You cancelled this order.",
-    offline: "Connection lost. Retrying automatically.",
-  },
-};
 
 const STATUS_ORDER: OrderStatus[] = ["new", "preparing", "ready", "served"];
 
@@ -255,12 +70,20 @@ interface ClientMenuProps {
 
 export function ClientMenu({ menu, token }: ClientMenuProps) {
   const lang = menu.language;
-  const copy = COPY[lang];
+  const copy = getClientCopy(lang);
   const [step, setStep] = useState<Step>("menu");
+  const [simple, setSimple] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [selectedAllergens, setSelectedAllergens] = useState<Set<string>>(() => new Set());
+  const [helpStatus, setHelpStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [unavailableIds, setUnavailableIds] = useState<Set<string>>(() => new Set());
   const [cart, setCart] = useState<Record<string, number>>({});
   const [shared, setShared] = useState<Set<string>>(() => new Set());
   const [person, setPerson] = useState("");
   const [note, setNote] = useState("");
+  const [loyaltyOptIn, setLoyaltyOptIn] = useState(false);
+  const [loyaltyPhone, setLoyaltyPhone] = useState("");
+  const [loyaltyResult, setLoyaltyResult] = useState<LoyaltyEarnResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -275,6 +98,56 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
+
+  // D — live sold-out: the staff one-gesture toggle reaches guests here.
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      .channel("client-menu-availability")
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "menu_items" },
+        (payload) => {
+          const row = payload.new as { id?: string; available?: boolean };
+          if (!row.id || typeof row.available !== "boolean") return;
+
+          setUnavailableIds((current) => {
+            const next = new Set(current);
+            if (row.available) next.delete(row.id as string);
+            else next.add(row.id as string);
+            return next;
+          });
+
+          if (!row.available) {
+            setCart((current) => {
+              if (!(row.id as string in current)) return current;
+              const next = { ...current };
+              delete next[row.id as string];
+              return next;
+            });
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+
+  // B5: simple mode and the one-time guide are device preferences.
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("tawla:simple") === "1";
+      setSimple(stored);
+      // B5: short first-visit guide, shown once per device.
+      if (window.localStorage.getItem("tawla:guide") !== "1") {
+        setGuideOpen(true);
+      }
+    } catch {
+      // Private mode: defaults apply.
+    }
+  }, []);
 
   // Restore an in-flight order and the unsent cart after a reload or a tunnel.
   useEffect(() => {
@@ -320,6 +193,13 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const flatItems = useMemo(
     () => menu.categories.flatMap((category) => category.items),
     [menu.categories],
+  );
+
+  const allergens = useMemo(() => allergenOptions(menu.categories), [menu.categories]);
+
+  const visibleCategories = useMemo(
+    () => filterCategoriesByAllergens(menu.categories, selectedAllergens),
+    [menu.categories, selectedAllergens],
   );
 
   const cartLines = useMemo(
@@ -450,6 +330,11 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
 
     if (cartLines.length === 0) return;
 
+    if (loyaltyOptIn && loyaltyPhone.trim().length < 6) {
+      setError(`${copy.loyaltyPhone} : 8 à 15 chiffres.`);
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -465,11 +350,14 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             quantity: line.quantity,
             shared: shared.has(line.item.id),
           })),
+          ...(loyaltyOptIn
+            ? { loyalty: { phone: loyaltyPhone.trim(), consent: true } }
+            : {}),
         }),
       });
 
       const data = (await response.json()) as
-        | { orderId: string }
+        | { orderId: string; loyalty?: LoyaltyEarnResult | null }
         | { error: { messages?: Record<string, string> } };
 
       if (!response.ok || !("orderId" in data)) {
@@ -484,6 +372,9 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
       setTracking(null);
       setStatusError(false);
       setReadyAnnounced(false);
+      setLoyaltyResult(data.loyalty ?? null);
+      setLoyaltyOptIn(false);
+      setLoyaltyPhone("");
 
       try {
         window.localStorage.setItem(orderKey(token), data.orderId);
@@ -537,11 +428,40 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     }
   }
 
+  function toggleSimple(): void {
+    const next = !simple;
+    setSimple(next);
+    try {
+      window.localStorage.setItem("tawla:simple", next ? "1" : "0");
+      if (next && window.localStorage.getItem("tawla:guide") !== "1") {
+        setGuideOpen(true);
+      }
+    } catch {
+      // Preference is not persisted, the mode still applies.
+    }
+  }
+
+  async function callWaiter(): Promise<void> {
+    setHelpStatus("sending");
+    try {
+      const response = await fetch("/api/service-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept-Language": lang },
+        body: JSON.stringify({ token, type: "waiter" }),
+      });
+      // 409 means a waiter call is already open: still a successful request.
+      setHelpStatus(response.ok || response.status === 409 ? "sent" : "error");
+    } catch {
+      setHelpStatus("error");
+    }
+  }
+
   function resetOrder(): void {
     setOrderId(null);
     setTracking(null);
     setStatusError(false);
     setReadyAnnounced(false);
+    setLoyaltyResult(null);
     setStep("menu");
     try {
       window.localStorage.removeItem(orderKey(token));
@@ -555,7 +475,12 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const orderCode = tracking?.code ?? (orderId ? orderId.slice(0, 8) : "");
 
   return (
-    <main dir={lang === "ar" ? "rtl" : "ltr"} className="mx-auto min-h-dvh w-full max-w-2xl px-4 pb-32 pt-6">
+    <main
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      className={`mx-auto min-h-dvh w-full max-w-2xl px-4 pb-32 pt-6 ${
+        simple ? "simple-mode text-lg" : ""
+      }`}
+    >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-brand-600">
@@ -570,6 +495,10 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             <Link
               key={code}
               href={`/t/${token}?lang=${code}`}
+              onClick={() => {
+                // C2: remember the choice for the next scan on this device.
+                document.cookie = `tawla_lang=${code}; path=/; max-age=31536000; samesite=lax`;
+              }}
               className={`rounded-md px-3 py-1 text-xs font-semibold uppercase ${
                 code === lang ? "bg-white shadow-sm" : "text-stone-600"
               }`}
@@ -580,7 +509,43 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         </nav>
       </header>
 
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={toggleSimple}
+          aria-pressed={simple}
+          className={`min-h-11 rounded-lg border px-3 text-sm font-semibold ${
+            simple
+              ? "border-brand-700 bg-brand-50 text-brand-900"
+              : "border-stone-300 text-stone-700 hover:bg-stone-100"
+          }`}
+        >
+          {simple ? copy.simpleOn : copy.simpleMode}
+        </button>
+        <button
+          type="button"
+          onClick={() => void callWaiter()}
+          disabled={helpStatus === "sending" || helpStatus === "sent"}
+          className="min-h-11 rounded-lg border border-emerald-600 bg-emerald-50 px-3 text-sm font-semibold text-emerald-900 disabled:opacity-70"
+        >
+          {helpStatus === "sent" ? copy.helpSent : `🔔 ${copy.help}`}
+        </button>
+        <a
+          href={`/t/${token}/menu-papier?lang=${lang}`}
+          className="min-h-11 rounded-lg border border-stone-300 px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-100"
+        >
+          {copy.paperMenu}
+        </a>
+      </div>
+
+      {helpStatus === "error" && (
+        <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+          {copy.helpError}
+        </p>
+      )}
+
       <ServiceRequestButtons token={token} language={lang} />
+      <TableBill token={token} language={lang} />
 
       {orderCode && step === "tracking" ? (
         <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -672,6 +637,13 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
               <span>{copy.total}</span>
               <span>{formatPrice(tracking.total, menu.restaurant.currency)}</span>
             </div>
+          )}
+
+          {loyaltyResult && (
+            <p role="status" className="mt-3 rounded-lg bg-brand-50 p-2 text-xs font-semibold text-brand-900">
+              {copy.loyaltyStamps(loyaltyResult.stamps, loyaltyResult.threshold)}
+              {loyaltyResult.rewardsAvailable > 0 && " 🎁"}
+            </p>
           )}
 
           {status === "cancelled" && (
@@ -806,6 +778,43 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             />
           </label>
 
+          {menu.loyalty.enabled && (
+            <fieldset className="rounded-xl border border-stone-200 p-3">
+              <legend className="px-1 text-sm font-semibold">{copy.loyaltyTitle}</legend>
+              <p className="text-xs text-stone-500">
+                {copy.loyaltyReward(menu.loyalty.threshold)}
+              </p>
+              <label className="mt-2 flex min-h-11 items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={loyaltyOptIn}
+                  onChange={(event) => setLoyaltyOptIn(event.target.checked)}
+                  className="h-5 w-5 rounded border-stone-300"
+                />
+                {copy.loyaltyConsent}
+              </label>
+              {loyaltyOptIn && (
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={loyaltyPhone}
+                  onChange={(event) => setLoyaltyPhone(event.target.value)}
+                  maxLength={20}
+                  placeholder={copy.loyaltyPhone}
+                  aria-label={copy.loyaltyPhone}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-stone-300 px-3 text-sm"
+                />
+              )}
+            </fieldset>
+          )}
+
+          <p className="text-center text-[11px] text-stone-500">
+            <a href={`/confidentialite?lang=${lang}`} className="underline">
+              {copy.privacyLink}
+            </a>
+          </p>
+
           {error && (
             <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
               {error}
@@ -833,13 +842,60 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         <>
           <TableOrders token={token} language={lang} currency={menu.restaurant.currency} />
 
+          <section
+            aria-labelledby="filters-heading"
+            className="mt-6 rounded-xl border border-stone-200 bg-white p-3"
+          >
+            <h2 id="filters-heading" className="text-sm font-bold">
+              {copy.filtersTitle}
+            </h2>
+            <p className="mt-0.5 text-xs text-stone-500">{copy.filtersHint}</p>
+            {allergens.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {allergens.map((allergen) => {
+                  const active = selectedAllergens.has(allergen.code);
+                  return (
+                    <button
+                      key={allergen.code}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setSelectedAllergens((current) => {
+                          const next = new Set(current);
+                          if (next.has(allergen.code)) next.delete(allergen.code);
+                          else next.add(allergen.code);
+                          return next;
+                        })
+                      }
+                      className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${
+                        active
+                          ? "border-amber-600 bg-amber-100 text-amber-900"
+                          : "border-stone-300 text-stone-700"
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {allergen.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <p className="mt-2 text-[11px] font-semibold text-amber-900">
+              {copy.allergenWarning}
+            </p>
+          </section>
+
           <div className="mt-6 space-y-8">
-            {menu.categories.map((category) => (
+            {visibleCategories.length === 0 && (
+              <p className="rounded-xl bg-stone-100 p-4 text-sm text-stone-600">{copy.noResult}</p>
+            )}
+            {visibleCategories.map((category) => (
               <section key={category.id}>
                 <h2 className="mb-3 text-lg font-bold">{category.name}</h2>
                 <ul className="space-y-3">
                   {category.items.map((item) => {
                     const quantity = cart[item.id] ?? 0;
+                    const unavailable = unavailableIds.has(item.id);
                     return (
                       <li
                         key={item.id}
@@ -851,12 +907,37 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                           blur={item.imageBlur}
                           className="w-24"
                         />
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold leading-5">{item.name}</p>
+                        <div className={`min-w-0 flex-1 ${unavailable ? "opacity-60" : ""}`}>
+                          <p className="font-semibold leading-5">
+                            {item.name}
+                            {unavailable && (
+                              <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                {copy.unavailable}
+                              </span>
+                            )}
+                          </p>
                           {item.description && (
                             <p className="mt-1 line-clamp-2 text-xs text-stone-500">
                               {item.description}
                             </p>
+                          )}
+                          {item.dietaryTags.length > 0 && (
+                            <ul className="mt-1 flex flex-wrap gap-1">
+                              {item.dietaryTags.map((tag) => (
+                                <li
+                                  key={tag.id}
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    tag.kind === "allergen"
+                                      ? "bg-amber-100 text-amber-900"
+                                      : "bg-emerald-100 text-emerald-900"
+                                  }`}
+                                >
+                                  {tag.kind === "allergen"
+                                    ? copy.contains(tag.name)
+                                    : copy.suitable(tag.name)}
+                                </li>
+                              ))}
+                            </ul>
                           )}
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <span className="text-sm font-bold">
@@ -879,9 +960,10 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                               <button
                                 type="button"
                                 onClick={() => changeQuantity(item.id, 1)}
-                                className="min-h-11 rounded-full bg-brand-700 px-4 text-xs font-semibold text-white"
+                                disabled={unavailable}
+                                className="min-h-11 rounded-full bg-brand-700 px-4 text-xs font-semibold text-white disabled:opacity-50"
                               >
-                                {copy.add}
+                                {unavailable ? copy.unavailable : copy.add}
                               </button>
                             </div>
                           </div>
@@ -911,6 +993,45 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             </div>
           </div>
         </>
+      )}
+
+      {guideOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="guide-title"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <h2 id="guide-title" className="text-xl font-bold">
+              {copy.guideTitle}
+            </h2>
+            <ol className="mt-3 space-y-2 text-sm">
+              {copy.guideSteps.map((text, index) => (
+                <li key={text} className="flex gap-2">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white">
+                    {index + 1}
+                  </span>
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ol>
+            <button
+              type="button"
+              onClick={() => {
+                setGuideOpen(false);
+                try {
+                  window.localStorage.setItem("tawla:guide", "1");
+                } catch {
+                  // Best effort only.
+                }
+              }}
+              className="mt-5 min-h-12 w-full rounded-lg bg-brand-700 px-4 font-semibold text-white"
+            >
+              {copy.guideStart}
+            </button>
+          </div>
+        </div>
       )}
     </main>
   );

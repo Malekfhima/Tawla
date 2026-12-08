@@ -18,7 +18,7 @@ export async function getDailyStats(
   const restaurant = await getPrimaryRestaurant(supabase);
   const { start, end, dayLabel } = restaurantDayRange();
 
-  const [ordersResult, dishesResult, prepResult] = await Promise.all([
+  const [ordersResult, dishesResult, prepResult, cancellationsResult] = await Promise.all([
     supabase
       .from("orders")
       .select("total, status")
@@ -35,10 +35,20 @@ export async function getDailyStats(
       .gte("created_at", start.toISOString())
       .lt("created_at", end.toISOString())
       .not("ready_at", "is", null),
+    supabase
+      .from("order_events")
+      .select("reason, event, orders!inner(created_at)")
+      .in("event", ["cancelled_by_guest", "cancelled_by_staff"])
+      .gte("orders.created_at", start.toISOString())
+      .lt("orders.created_at", end.toISOString()),
   ]);
 
-  if (ordersResult.error || dishesResult.error || prepResult.error) {
-    const error = ordersResult.error ?? dishesResult.error ?? prepResult.error;
+  if (ordersResult.error || dishesResult.error || prepResult.error || cancellationsResult.error) {
+    const error =
+      ordersResult.error ??
+      dishesResult.error ??
+      prepResult.error ??
+      cancellationsResult.error;
     logServerError("stats.getDailyStats", error);
     throw new AppError("INTERNAL_ERROR", {
       internalMessage: error?.message ?? "Unknown stats error",
@@ -74,12 +84,24 @@ export async function getDailyStats(
         ) / 10
       : null;
 
+  const reasonCounts = new Map<string, number>();
+  for (const row of cancellationsResult.data as unknown as Array<{ reason: string | null }>) {
+    const reason = row.reason?.trim() || "Non renseigné";
+    reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+  }
+  const topReason =
+    [...reasonCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
   return {
     dayLabel,
     salesTotal: Math.round(salesTotal * 1000) / 1000,
     orderCount: validOrders.length,
     topDishes,
     averagePreparationMinutes,
+    cancellations: {
+      count: cancellationsResult.data?.length ?? 0,
+      topReason,
+    },
     currency: restaurant.currency,
   };
 }

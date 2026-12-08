@@ -2,8 +2,11 @@ import type { ZodError } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createOrder } from "@/lib/services/orders";
 import { createOrderSchema } from "@/lib/validators/order";
+import { earnLoyalty } from "@/lib/services/loyalty";
+import type { LoyaltyEarnResult } from "@/types/app";
 import { AppError } from "@/lib/errors/app-error";
 import { getRequestLanguage, jsonError, jsonOk } from "@/lib/http";
+import { logServerWarning } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +42,25 @@ export async function POST(request: Request): Promise<Response> {
     const supabase = await createClient();
     const orderId = await createOrder(supabase, parsed.data);
 
-    return jsonOk({ orderId, status: "new" }, 201);
+    // Loyalty is best effort: the order is already saved, so a failure here
+    // must never turn a successful order into an error for the guest.
+    let loyalty: LoyaltyEarnResult | null = null;
+    if (parsed.data.loyalty) {
+      try {
+        loyalty = await earnLoyalty(supabase, {
+          token: parsed.data.token,
+          orderId,
+          phone: parsed.data.loyalty.phone,
+          firstName: parsed.data.person,
+        });
+      } catch (loyaltyError) {
+        logServerWarning("api.orders.loyalty", "Loyalty credit failed after order", {
+          message: loyaltyError instanceof Error ? loyaltyError.message : String(loyaltyError),
+        });
+      }
+    }
+
+    return jsonOk({ orderId, status: "new", loyalty }, 201);
   } catch (error) {
     return jsonError(error, language, "api.orders.POST");
   }

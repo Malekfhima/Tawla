@@ -9,7 +9,10 @@ const LINKS = [
   { href: "/admin/menu", label: "Carte" },
   { href: "/admin/tables", label: "Tables" },
   { href: "/admin/qr", label: "QR codes" },
+  { href: "/admin/avis", label: "Avis" },
+  { href: "/admin/annulations", label: "Annulations" },
   { href: "/admin/personnel", label: "Personnel" },
+  { href: "/admin/reglages", label: "Réglages" },
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

@@ -12,6 +12,8 @@ import {
   updateOrderStatusSchema,
 } from "@/lib/validators/order";
 import { handleServiceRequestSchema } from "@/lib/validators/service-request";
+import { z } from "zod";
+import { setMenuItemAvailable, setTableActive } from "@/lib/services/staff-tools";
 import {
   cancelStaffOrder,
   createStaffOrder,
@@ -259,6 +261,54 @@ export async function updateStaffOrderAction(input: {
     return actionOk(undefined);
   } catch (error) {
     return actionError(error, "staff.updateStaffOrderAction");
+  }
+}
+
+/** Sold-out in one gesture; propagates live to guests via Realtime. */
+export async function setMenuItemAvailableAction(input: {
+  itemId: string;
+  available: boolean;
+}): Promise<ActionResult> {
+  const parsed = z
+    .strictObject({ itemId: z.uuid(), available: z.boolean() })
+    .safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(new AppError("INVALID_INPUT"), "staff.setMenuItemAvailableAction");
+  }
+
+  try {
+    await requireStaffSession();
+    const supabase = await createClient();
+    await setMenuItemAvailable(supabase, parsed.data.itemId, parsed.data.available);
+    revalidateStaffSpaces();
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "staff.setMenuItemAvailableAction");
+  }
+}
+
+/** Active-table switch: staff opens the table before guests can order. */
+export async function setTableActiveAction(input: {
+  tableId: string;
+  active: boolean;
+}): Promise<ActionResult> {
+  const parsed = z
+    .strictObject({ tableId: z.uuid(), active: z.boolean() })
+    .safeParse(input);
+
+  if (!parsed.success) {
+    return actionError(new AppError("INVALID_INPUT"), "staff.setTableActiveAction");
+  }
+
+  try {
+    await requireStaffSession();
+    const supabase = await createClient();
+    await setTableActive(supabase, parsed.data.tableId, parsed.data.active);
+    revalidateStaffSpaces();
+    return actionOk(undefined);
+  } catch (error) {
+    return actionError(error, "staff.setTableActiveAction");
   }
 }
 

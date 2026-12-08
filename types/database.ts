@@ -50,6 +50,127 @@ export type Database = {
           },
         ]
       }
+      loyalty_accounts: {
+        Row: {
+          created_at: string
+          first_name: string
+          id: string
+          last_activity_at: string
+          phone_hash: string
+          rewards_available: number
+          stamps: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          first_name: string
+          id?: string
+          last_activity_at?: string
+          phone_hash: string
+          rewards_available?: number
+          stamps?: number
+        }
+        Update: {
+          created_at?: string
+          first_name?: string
+          id?: string
+          last_activity_at?: string
+          phone_hash?: string
+          rewards_available?: number
+          stamps?: number
+        }
+        Relationships: []
+      }
+      loyalty_transactions: {
+        Row: {
+          account_id: string
+          created_at: string
+          delta: number
+          id: string
+          kind: string
+          order_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          delta: number
+          id?: string
+          kind: string
+          order_id?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          delta?: number
+          id?: string
+          kind?: string
+          order_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_transactions_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_transactions_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dietary_tags: {
+        Row: {
+          code: string
+          id: string
+          kind: string
+          name_ar: string
+          name_en: string
+          name_fr: string
+          position: number
+        }
+        ComputedFields: never
+        Insert: {
+          code: string
+          id?: string
+          kind: string
+          name_ar: string
+          name_en: string
+          name_fr: string
+          position?: number
+        }
+        Update: {
+          code?: string
+          id?: string
+          kind?: string
+          name_ar?: string
+          name_en?: string
+          name_fr?: string
+          position?: number
+        }
+        Relationships: []
+      }
+      menu_item_tags: {
+        Row: {
+          menu_item_id: string
+          tag_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          menu_item_id: string
+          tag_id: string
+        }
+        Update: {
+          menu_item_id?: string
+          tag_id?: string
+        }
+        Relationships: []
+      }
       menu_items: {
         Row: {
           available: boolean
@@ -239,6 +360,7 @@ export type Database = {
           person_name: string
           ready_at: string | null
           served_at: string | null
+          session_id: string | null
           status: string
           table_id: string
           total: number
@@ -253,6 +375,7 @@ export type Database = {
           person_name: string
           ready_at?: string | null
           served_at?: string | null
+          session_id?: string | null
           status?: string
           table_id: string
           total?: number
@@ -266,6 +389,7 @@ export type Database = {
           person_name?: string
           ready_at?: string | null
           served_at?: string | null
+          session_id?: string | null
           status?: string
           table_id?: string
           total?: number
@@ -279,10 +403,82 @@ export type Database = {
             referencedColumns: ["user_id"]
           },
           {
+            foreignKeyName: "orders_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "table_sessions"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "orders_table_id_fkey"
             columns: ["table_id"]
             isOneToOne: false
             referencedRelation: "tables"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payments: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          method: string
+          order_id: string | null
+          paid_at: string | null
+          provider_ref: string | null
+          recorded_by: string | null
+          session_id: string
+          status: string
+          tip: number
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          method: string
+          order_id?: string | null
+          paid_at?: string | null
+          provider_ref?: string | null
+          recorded_by?: string | null
+          session_id: string
+          status?: string
+          tip?: number
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          method?: string
+          order_id?: string | null
+          paid_at?: string | null
+          provider_ref?: string | null
+          recorded_by?: string | null
+          session_id?: string
+          status?: string
+          tip?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payments_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "payments_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "table_sessions"
             referencedColumns: ["id"]
           },
         ]
@@ -292,20 +488,32 @@ export type Database = {
           currency: string
           default_wait_minutes: number
           id: string
+          loyalty_reward_threshold: number
           name: string
+          retention_days: number
+          wait_warn_minutes: number
+          wait_late_minutes: number
         }
         ComputedFields: never
         Insert: {
           currency?: string
           default_wait_minutes?: number
           id?: string
+          loyalty_reward_threshold?: number
           name: string
+          retention_days?: number
+          wait_warn_minutes?: number
+          wait_late_minutes?: number
         }
         Update: {
           currency?: string
           default_wait_minutes?: number
           id?: string
+          loyalty_reward_threshold?: number
           name?: string
+          retention_days?: number
+          wait_warn_minutes?: number
+          wait_late_minutes?: number
         }
         Relationships: []
       }
@@ -371,8 +579,39 @@ export type Database = {
         }
         Relationships: []
       }
+      table_sessions: {
+        Row: {
+          closed_at: string | null
+          id: string
+          opened_at: string
+          table_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          closed_at?: string | null
+          id?: string
+          opened_at?: string
+          table_id: string
+        }
+        Update: {
+          closed_at?: string | null
+          id?: string
+          opened_at?: string
+          table_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "table_sessions_table_id_fkey"
+            columns: ["table_id"]
+            isOneToOne: false
+            referencedRelation: "tables"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tables: {
         Row: {
+          active: boolean
           id: string
           number: number
           restaurant_id: string
@@ -380,12 +619,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          active?: boolean
           id?: string
           number: number
           restaurant_id: string
           token: string
         }
         Update: {
+          active?: boolean
           id?: string
           number?: number
           restaurant_id?: string
@@ -406,14 +647,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _bill_payload: { Args: { p_session_id: string }; Returns: Json }
+      _bill_split: {
+        Args: { p_mode: string; p_parts: number; p_session_id: string }
+        Returns: Json
+      }
+      _ensure_open_session: { Args: { p_table_id: string }; Returns: string }
       _insert_order_lines: {
         Args: { p_items: Json; p_order_id: string }
         Returns: undefined
       }
       _order_items_total: { Args: { p_items: Json }; Returns: number }
+      _session_for_table: { Args: { p_table_id: string }; Returns: string }
+      _split_millimes: {
+        Args: { p_parts: number; p_total_millimes: number }
+        Returns: number[]
+      }
       _validate_order_items: {
         Args: { p_items: Json; p_restaurant_id: string }
         Returns: undefined
+      }
+      bill_split_by_session: {
+        Args: { p_mode: string; p_parts?: number; p_session_id: string }
+        Returns: Json
+      }
+      bill_split_by_token: {
+        Args: { p_mode: string; p_parts?: number; p_token: string }
+        Returns: Json
       }
       cancel_my_order: {
         Args: { p_order_id: string; p_token: string }
@@ -421,6 +681,10 @@ export type Database = {
       }
       cancel_service_request: {
         Args: { p_request_id: string; p_token: string }
+        Returns: undefined
+      }
+      close_table_session: {
+        Args: { p_session_id: string }
         Returns: undefined
       }
       create_order: {
@@ -441,6 +705,7 @@ export type Database = {
         }
         Returns: string
       }
+      customer_bill: { Args: { p_token: string }; Returns: Json }
       estimated_wait_minutes: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -458,8 +723,31 @@ export type Database = {
       handle_service_request: { Args: { p_id: string }; Returns: undefined }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      loyalty_delete: { Args: { p_phone_hash: string }; Returns: boolean }
+      loyalty_earn: {
+        Args: {
+          p_first_name: string
+          p_order_id: string
+          p_phone_hash: string
+          p_token: string
+        }
+        Returns: Json
+      }
+      loyalty_export: { Args: { p_phone_hash: string }; Returns: Json }
+      loyalty_redeem: { Args: { p_phone_hash: string }; Returns: Json }
       order_status: { Args: { p_id: string }; Returns: string }
       order_tracking: { Args: { p_id: string }; Returns: Json }
+      purge_stale_data: { Args: Record<PropertyKey, never>; Returns: Json }
+      record_table_payment: {
+        Args: {
+          p_amount: number
+          p_method: string
+          p_order_id?: string
+          p_session_id: string
+          p_tip?: number
+        }
+        Returns: string
+      }
       request_service:
         | { Args: { p_token: string; p_type: string }; Returns: string }
         | {
@@ -470,8 +758,17 @@ export type Database = {
         Args: { p_id: string; p_reason: string }
         Returns: undefined
       }
+      staff_table_bill: { Args: { p_session_id: string }; Returns: Json }
       staff_update_order: {
         Args: { p_id: string; p_items: Json; p_note: string; p_person: string }
+        Returns: undefined
+      }
+      set_menu_item_available: {
+        Args: { p_item_id: string; p_available: boolean }
+        Returns: undefined
+      }
+      set_table_active: {
+        Args: { p_active: boolean; p_table_id: string }
         Returns: undefined
       }
       submit_order_rating: {
