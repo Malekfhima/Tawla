@@ -220,7 +220,7 @@ Exemple de réponse d'erreur :
 npm test
 ```
 
-Résultat actuel : **186 tests, 23 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
+Résultat actuel : **188 tests, 24 fichiers, tous verts**, et `tsc --noEmit` sans erreur.
 
 - `tests/validators/order.test.ts` : prénom nettoyé/limité, jeton, 30 lignes max, quantités 0/21/1,5, note 201, rejet des prix, panier vide.
 - `tests/validators/rating.test.ts` : notes 1–5, rejet de 0/6/4,5/"5", commentaire nettoyé, vide ou > 300, clés inconnues.
@@ -241,6 +241,7 @@ Résultat actuel : **186 tests, 23 fichiers, tous verts**, et `tsc --noEmit` san
 - `tests/services/staff-tools.test.ts` : arguments RPC exacts de la rupture et de la table active, mapping `not_staff`, `invalid_item`, `invalid_table`.
 - `tests/services/settings.test.ts` : lecture des réglages avec valeurs stockées, colonnes Phase D absentes (repli 8/15) et colonnes nulles.
 - `tests/services/tables.test.ts` : lecture des tables avant la migration Phase D (`active` absent → ouvert par défaut) et valeur stockée conservée ensuite.
+- `tests/services/admin-menu.test.ts` : la carte admin reste éditable quand `dietary_tags` manque (PGRST205), et une mise à jour sans tag n'écrit pas dans `menu_item_tags`.
 
 ## 7. Vérifier que les RLS ne sont pas contournées
 

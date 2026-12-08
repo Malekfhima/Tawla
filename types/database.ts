@@ -50,6 +50,37 @@ export type Database = {
           },
         ]
       }
+      dietary_tags: {
+        Row: {
+          code: string
+          id: string
+          kind: string
+          name_ar: string
+          name_en: string
+          name_fr: string
+          position: number
+        }
+        ComputedFields: never
+        Insert: {
+          code: string
+          id?: string
+          kind: string
+          name_ar: string
+          name_en: string
+          name_fr: string
+          position?: number
+        }
+        Update: {
+          code?: string
+          id?: string
+          kind?: string
+          name_ar?: string
+          name_en?: string
+          name_fr?: string
+          position?: number
+        }
+        Relationships: []
+      }
       loyalty_accounts: {
         Row: {
           created_at: string
@@ -124,37 +155,6 @@ export type Database = {
           },
         ]
       }
-      dietary_tags: {
-        Row: {
-          code: string
-          id: string
-          kind: string
-          name_ar: string
-          name_en: string
-          name_fr: string
-          position: number
-        }
-        ComputedFields: never
-        Insert: {
-          code: string
-          id?: string
-          kind: string
-          name_ar: string
-          name_en: string
-          name_fr: string
-          position?: number
-        }
-        Update: {
-          code?: string
-          id?: string
-          kind?: string
-          name_ar?: string
-          name_en?: string
-          name_fr?: string
-          position?: number
-        }
-        Relationships: []
-      }
       menu_item_tags: {
         Row: {
           menu_item_id: string
@@ -169,7 +169,22 @@ export type Database = {
           menu_item_id?: string
           tag_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "menu_item_tags_menu_item_id_fkey"
+            columns: ["menu_item_id"]
+            isOneToOne: false
+            referencedRelation: "menu_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "menu_item_tags_tag_id_fkey"
+            columns: ["tag_id"]
+            isOneToOne: false
+            referencedRelation: "dietary_tags"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       menu_items: {
         Row: {
@@ -491,8 +506,8 @@ export type Database = {
           loyalty_reward_threshold: number
           name: string
           retention_days: number
-          wait_warn_minutes: number
           wait_late_minutes: number
+          wait_warn_minutes: number
         }
         ComputedFields: never
         Insert: {
@@ -502,8 +517,8 @@ export type Database = {
           loyalty_reward_threshold?: number
           name: string
           retention_days?: number
-          wait_warn_minutes?: number
           wait_late_minutes?: number
+          wait_warn_minutes?: number
         }
         Update: {
           currency?: string
@@ -512,8 +527,8 @@ export type Database = {
           loyalty_reward_threshold?: number
           name?: string
           retention_days?: number
-          wait_warn_minutes?: number
           wait_late_minutes?: number
+          wait_warn_minutes?: number
         }
         Relationships: []
       }
@@ -754,6 +769,14 @@ export type Database = {
             Args: { p_payment_method: string; p_token: string; p_type: string }
             Returns: string
           }
+      set_menu_item_available: {
+        Args: { p_available: boolean; p_item_id: string }
+        Returns: undefined
+      }
+      set_table_active: {
+        Args: { p_active: boolean; p_table_id: string }
+        Returns: undefined
+      }
       staff_cancel_order: {
         Args: { p_id: string; p_reason: string }
         Returns: undefined
@@ -761,14 +784,6 @@ export type Database = {
       staff_table_bill: { Args: { p_session_id: string }; Returns: Json }
       staff_update_order: {
         Args: { p_id: string; p_items: Json; p_note: string; p_person: string }
-        Returns: undefined
-      }
-      set_menu_item_available: {
-        Args: { p_item_id: string; p_available: boolean }
-        Returns: undefined
-      }
-      set_table_active: {
-        Args: { p_active: boolean; p_table_id: string }
         Returns: undefined
       }
       submit_order_rating: {
