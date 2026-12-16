@@ -5,6 +5,19 @@ export interface AllergenOption {
   name: string;
 }
 
+/** Diets present in the menu (vegan, gluten-free…), once each. */
+export function dietOptions(categories: MenuCategoryView[]): AllergenOption[] {
+  const seen = new Map<string, string>();
+  for (const category of categories) {
+    for (const item of category.items) {
+      for (const tag of item.dietaryTags) {
+        if (tag.kind === "diet") seen.set(tag.code, tag.name);
+      }
+    }
+  }
+  return [...seen.entries()].map(([code, name]) => ({ code, name }));
+}
+
 /** Allergens present in the menu, once each, in first-seen order. */
 export function allergenOptions(categories: MenuCategoryView[]): AllergenOption[] {
   const seen = new Map<string, string>();
@@ -37,6 +50,58 @@ export function filterCategoriesByAllergens(
             (tag) => tag.kind === "allergen" && excluded.has(tag.code),
           ),
       ),
+    }))
+    .filter((category) => category.items.length > 0);
+}
+
+export interface MenuFilterOptions {
+  /** Dishes containing any of these allergens are hidden. */
+  excludedAllergens?: ReadonlySet<string>;
+  /** When set, dishes must carry every selected diet tag. */
+  requiredDiets?: ReadonlySet<string>;
+  /** Case-insensitive search in the localized dish name and description. */
+  search?: string;
+}
+
+/**
+ * Combines allergen exclusion, diet selection and text search in one pass.
+ * Empty categories are dropped so guests never see an empty heading.
+ */
+export function filterMenuCategories(
+  categories: MenuCategoryView[],
+  options: MenuFilterOptions = {},
+): MenuCategoryView[] {
+  const excluded = options.excludedAllergens ?? new Set<string>();
+  const diets = options.requiredDiets ?? new Set<string>();
+  const query = (options.search ?? "").trim().toLocaleLowerCase();
+
+  if (excluded.size === 0 && diets.size === 0 && query === "") return categories;
+
+  return categories
+    .map((category) => ({
+      ...category,
+      items: category.items.filter((item) => {
+        if (
+          item.dietaryTags.some((tag) => tag.kind === "allergen" && excluded.has(tag.code))
+        ) {
+          return false;
+        }
+
+        for (const required of diets) {
+          const hasDiet = item.dietaryTags.some(
+            (tag) => tag.kind === "diet" && tag.code === required,
+          );
+          if (!hasDiet) return false;
+        }
+
+        if (query !== "") {
+          const haystack =
+            `${item.name} ${item.description ?? ""}`.toLocaleLowerCase();
+          if (!haystack.includes(query)) return false;
+        }
+
+        return true;
+      }),
     }))
     .filter((category) => category.items.length > 0);
 }

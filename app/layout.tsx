@@ -10,13 +10,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#8a1c1c",
+  themeColor: "#c15f3c",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr">
-      <body className="min-h-dvh bg-stone-50 text-stone-900 antialiased">{children}</body>
+      <body className="min-h-dvh bg-cream-50 text-ink antialiased">{children}</body>
     </html>
   );
 }

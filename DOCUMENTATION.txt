@@ -1,0 +1,1856 @@
+================================================================================
+ TAWLA — DOCUMENTATION COMPLETE DU PROJET
+ Version 1.1.0 — Next.js 16 (App Router) + Supabase
+ Fichier de reference pour comprendre le code, la base de donnees et les flux.
+ Mise a jour : audit complet, corrections ciblees et refonte UI/UX (v1.1.0).
+================================================================================
+
+SOMMAIRE
+--------
+ 1. Qu'est-ce que Tawla ?
+ 2. Les acteurs et leurs droits
+ 3. Stack technique et prerequis
+ 4. Installation, configuration et lancement
+ 5. Scripts npm
+ 6. Problemes connus et depannage
+ 7. Arborescence commentee du projet
+ 8. Les trois parcours utilisateurs
+ 9. Routes HTTP (API) en detail
+10. Server Actions (formulaires serveur)
+11. Pages et composants d'interface
+12. Base de donnees Supabase : tables, colonnes, index, triggers
+13. Fonctions SQL (RPC) appelees par l'application
+14. Securite : RLS, privileges, gardes, en-tetes HTTP, limites
+15. Temps reel (Realtime Supabase) et hooks
+16. Paiements, additions et fidelite
+17. Gestion des erreurs et traductions (fr / ar / en)
+18. Variables d'environnement
+19. Tests automatises
+20. Limites connues et evolutions possibles
+21. Modifications de l'audit et de la refonte UI (v1.1.0)
+
+
+================================================================================
+1. QU'EST-CE QUE TAWLA ?
+================================================================================
+
+Tawla est une application web de prise de commande a table par QR code.
+
+Principe :
+- Chaque table du restaurant possede un jeton secret (token) unique.
+- Un QR code imprime sur la table pointe vers l'URL /t/<token>.
+- Le client scanne le QR code avec son telephone. Aucune application a
+  installer, aucun compte a creer. Il voit le menu dans sa langue (francais,
+  arabe RTL, anglais), compose son panier, l'envoie, puis suit l'avancement.
+- La cuisine recoit les commandes en direct (temps reel) sur un ecran dedie.
+- Le serveur recoit les appels de table, sert les commandes, encaisse, etc.
+- L'administrateur gere la carte, les tables, les QR codes, les comptes du
+  personnel, les avis, les annulations et les reglages.
+
+Principes de conception importants :
+1. Les prix et les totaux sont TOUJOURS recalcules par PostgreSQL. Le
+   navigateur n'envoie que le jeton de table, un prenom, une note et des
+   lignes { identifiant du plat, quantite, partage }. Toute cle inconnue
+   (comme un prix ou un total) est rejetee par la validation Zod.
+2. Le role du personnel n'est JAMAIS lu dans le JWT (jeton de session). Il est
+   lu dans la table "staff" a chaque requete protegee.
+3. La securite fonctionne en couches : proxy (controle des pages), gardes des
+   Server Actions, verification de role dans le code, RLS (regles par ligne
+   de PostgreSQL) et privileges SQL limites.
+4. Les jetons de table ne sont pas listables publiquement. On resout une table
+   par la fonction SQL get_table_by_token(token).
+5. Mono-restaurant : l'application utilise la premiere ligne de la table
+   "restaurants" (la table "staff" n'a pas de restaurant_id).
+
+
+================================================================================
+2. LES ACTEURS ET LEURS DROITS
+================================================================================
+
+2.1 Client (sans compte)
+------------------------
+Acces : /t/<token> (et /t/<token>/menu-papier pour la version imprimable A4).
+Droits :
+- Voir le menu disponible (categories + plats + photos + tags allergenes/
+  regimes) dans la langue choisie.
+- Composer un panier (quantite 1 a 20 par ligne, jusqu'a 30 lignes).
+- Envoyer une commande avec un prenom (1 a 40 caracteres) et une note
+  optionnelle (200 caracteres max).
+- Marquer une ligne "Pour la table" (plat partage).
+- Suivre une commande par son identifiant (code court A-01, statut, ETA,
+  etat pret/non pret de chaque plat).
+- Annuler sa propre commande uniquement tant qu'elle est au statut "new".
+- Voir "Ma table" : les commandes actives de sa table uniquement.
+- Appeler le serveur, demander l'addition (especes ou carte), demander de
+  l'eau, demander d'autres choses. Annuler l'appel tant qu'il n'est pas traite.
+- Noter une commande servie (1 a 5 etoiles + commentaire 300 caracteres max,
+  une seule fois).
+- Demander l'addition et voir sa ventilation (parts egales, par personne, par
+  plat).
+- Voir la page de confidentialite (/confidentialite).
+- Option fidelite : saisir un numero de telephone pour gagner un tampon
+  (optionnel, necessite LOYALTY_HASH_PEPPER cote serveur).
+
+2.2 Cuisine (role "kitchen")
+----------------------------
+Acces : /staff/cuisine (son espace par defaut apres connexion).
+Droits :
+- Voir les commandes actives (new, preparing, ready) en temps reel.
+- Faire passer une commande : new -> preparing -> ready.
+- Cocher / decocher un plat comme "pret" (order_items.ready).
+- Voir les minuteurs colores (vert / orange / rouge).
+- Alertes sonores, vibration, titre d'onglet clignotant.
+- NE PEUT PAS : servir, annuler, encaisser, ouvrir/fermer une table, appeler
+  des actions reservees au serveur ou a l'admin. Une tentative forgee renvoie
+  403 FORBIDDEN.
+
+2.3 Serveur (role "waiter")
+---------------------------
+Acces : /staff/serveur (son espace par defaut).
+Droits :
+- Voir les commandes actives, les appels de table (panneau "Demandes des
+  tables"), les plats a porter.
+- Faire passer une commande : ready -> served.
+- Annuler une commande (new, preparing ou ready) avec un motif obligatoire
+  (3 a 200 caracteres), enregistre dans order_events.
+- Prendre une commande a table (commande assistee, created_by = serveur).
+- Modifier une commande uniquement au statut "new".
+- Signaler une rupture (plat indisponible) en un geste.
+- Ouvrir / fermer une table (tables.active).
+- Voir la vue par table du jour.
+- Traiter un appel de table ("Traitee").
+- Encaisser : especes, carte, pourboire, cloturer une session de table.
+- Gerer l'addition et les partages (/staff/serveur/addition).
+- Remettre une recompense fidelite.
+- NE PEUT PAS : lancer la preparation, marquer pret, cocher des plats,
+  acceder a /admin.
+
+2.4 Administrateur (role "admin")
+---------------------------------
+Acces : /admin (son espace par defaut) + les deux espaces staff.
+Droits : tout ce que font la cuisine et le serveur, plus :
+- /admin : tableau de bord (ventes du jour, top plats, temps moyen, annulations)
+- /admin/menu : categories et plats (CRUD, photos, allergenes, disponibilite,
+  reordonnancement)
+- /admin/tables : liste, creation, regeneration du jeton (invalide l'ancien QR)
+- /admin/qr : planche A6 imprimable des QR codes
+- /admin/avis : moyenne, liste des avis, bloc prive des notes <= 3
+- /admin/annulations : journal des annulations + top 5 motifs
+- /admin/personnel : comptes du personnel (creation, changement de role,
+  suppression ; garde-fous : ne peut pas se supprimer soi-meme ni retirer
+  le dernier admin)
+- /admin/reglages : seuils d'attente, fidelite, retention, export/suppression
+  des donnees fidelite, purge des donnees anciennes
+
+2.5 Compte sans ligne staff
+---------------------------
+Un utilisateur Supabase Auth sans ligne dans "staff" est redirige vers
+/staff/access-denied. Son role est considere comme nul.
+
+2.6 Recapitulatif des transitions de statut autorisees
+-------------------------------------------------------
+Statuts : new -> preparing -> ready -> served
+Annulation : possible depuis new, preparing, ready -> cancelled.
+Aucune transition depuis served ni cancelled (un trigger SQL le bloque).
+
+Par role (dans le code, lib/auth/permissions.ts) :
+- kitchen : preparing, ready (et cocher les plats prets)
+- waiter  : served, cancelled
+- admin   : preparing, ready, served, cancelled
+Regle nuancee cote SQL : le serveur peut techniquement appeler
+staff_cancel_order (fonction SQL "is_staff()"), mais le code applicatif
+n'autorise l'annulation que si canSetOrderStatus(role, "cancelled"), donc
+waiter et admin. La cuisine n'a meme pas le bouton d'annulation.
+
+
+================================================================================
+3. STACK TECHNIQUE ET PREREQUIS
+================================================================================
+
+- Next.js 16.5 (App Router, Turbopack en dev, React 19, TypeScript strict)
+- Supabase (PostgreSQL, Auth, Storage, Realtime, RPC/PostgREST)
+  - @supabase/ssr ^0.12.7 et @supabase/supabase-js ^2.120.0
+- Zod 4 pour toutes les validations d'entree
+- Tailwind CSS 4 (via @tailwindcss/postcss)
+- Sharp pour le traitement des images de plats
+- qrcode pour generer les PNG de QR codes
+- Vitest 5 pour les tests unitaires
+- Node.js >= 20 (teste sur Node 26), npm
+
+Points specifiques Next.js 16 :
+- Le fichier middleware.ts a ete renomme proxy.ts (voir proxy.ts a la racine).
+- Les pages utilisent export const dynamic = "force-dynamic" quand elles
+  lisent des donnees fraiches (menu, staff, admin).
+- Les Server Actions recoivent et renvoient des objets ActionResult
+  ({ ok: true, data } ou { ok: false, code, message }), sauf le login qui
+  redirige directement.
+- Le dossier node_modules/next/dist/docs/ contient la documentation de cette
+  version ; a consulter avant d'ecrire du code Next.js.
+
+
+================================================================================
+4. INSTALLATION, CONFIGURATION ET LANCEMENT
+================================================================================
+
+4.1 Installer
+-------------
+  npm install
+  cp .env.example .env.local
+  # renseigner NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  # et SITE_URL dans .env.local
+  npm run dev
+
+Application sur http://localhost:3000.
+(Sur ce poste, le projet est sur un disque NTFS : voir section 6 pour le
+lancement avec --webpack.)
+
+4.2 Variables minimales
+-----------------------
+- NEXT_PUBLIC_SUPABASE_URL      : URL du projet Supabase
+- NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY : cle publishable (ou anon)
+- SITE_URL                      : origine publique, ex. http://localhost:3000
+  (sans slash final ; variable serveur uniquement, sans prefixe NEXT_PUBLIC_)
+
+Variables optionnelles (voir section 18) :
+- SUPABASE_SECRET_KEY     : cle secrete pour /admin/personnel
+- LOYALTY_HASH_PEPPER     : active la fidelite
+- PAYMENT_PROVIDER=fake et PAYMENT_WEBHOOK_SECRET : active le webhook paiement
+- SUPABASE_ACCESS_TOKEN   : generation des types en CI
+
+4.3 Appliquer les migrations SQL
+--------------------------------
+Onze fichiers dans supabase/migrations/, a executer dans l'ordre de leur nom.
+Les dates commencent par 20261205... et sont ainsi triees naturellement.
+
+  1. 20261205000000_baseline_schema.sql
+     Schema de base : restaurants, tables, categories, menu_items, orders,
+     order_items, staff. Index, RLS, privileges, fonctions is_staff(),
+     is_admin(), get_table_by_token(), create_order(), order_status(),
+     trigger de transition de statut, publication Realtime "orders", ligne
+     restaurants par defaut ('Tawla', 'TND'). Idempotent (aucun DROP de table).
+
+  2. 20261205000100_order_status_timestamps.sql
+     Trigger set_order_status_timestamps : remplit ready_at et served_at
+     quand le statut passe a ready / served.
+
+  3. 20261205000200_menu_images_storage.sql
+     Bucket public "menu-images" (2 Mo max, JPEG/PNG/WebP) et politiques
+     Storage : lecture publique, ecriture/suppression admin (is_admin()).
+
+  4. 20261205000300_order_ratings.sql
+     Table order_ratings (une note par commande, 1-5, commentaire <= 300),
+     RPC submit_order_rating (commande "served" uniquement), lecture staff.
+
+  5. 20261206000000_order_items_ready.sql
+     Colonne order_items.ready (defaut false), politique de mise a jour
+     staff, RPC order_tracking (suivi public d'une commande).
+
+  6. 20261207000000_service_requests.sql
+     Table service_requests (waiter | bill | water | other), RLS staff en
+     lecture, RPC request_service (jeton, anti-doublon, 5/10 min/table) et
+     handle_service_request (marque traitee + handled_by), Realtime.
+
+  7. 20261208000000_phase_a_orders.sql
+     Code court A-01/A-02 (sequence + trigger), table order_events (journal),
+     annulation client (cancel_my_order) et personnel (staff_cancel_order
+     avec motif), commande assistee (create_order_staff), edition
+     (staff_update_order), ETA (estimated_wait_minutes, moyenne 14 jours ou
+     default_wait_minutes), lignes partagees (order_items.shared), variantes
+     d'images (image_variants, image_blur), table_orders (Ma table),
+     payment_method sur service_requests, cancel_service_request.
+     Remplace create_order pour supporter les lignes partagees.
+
+  8. 20261208000200_service_role_grants.sql
+     Privileges minimaux du role service_role (utilise par la cle secrete).
+
+  9. 20261209000000_phase_b_tables_payments.sql
+     Table table_sessions (une session ouverte par table a la fois),
+     orders.session_id, table payments (cash | card | online, pending | paid
+     | failed), loyalty_accounts / loyalty_transactions (telephone hache,
+     pas de compte), RPC : _ensure_open_session, create_order (version
+     session), create_order_staff, customer_bill, staff_table_bill,
+     bill_split_by_token, bill_split_by_session, record_table_payment,
+     close_table_session, loyalty_earn, loyalty_redeem, loyalty_export,
+     loyalty_delete, purge_stale_data. Colonnes restaurants :
+     loyalty_reward_threshold (8), retention_days (90).
+
+ 10. 20261210000000_dietary_tags.sql
+     Tables dietary_tags (allergene ou regime, noms fr/ar/en) et
+     menu_item_tags (liaison plat-tag), 11 tags de reference, RLS lecture
+     publique et ecriture admin.
+
+ 11. 20261210000100_staff_tools.sql
+     Colonnes restaurants wait_warn_minutes (8) et wait_late_minutes (15),
+     tables.active (true par defaut), trigger enforce_active_table (refuse
+     une commande sur une table fermee : "table_inactive"), RPC
+     set_table_active et set_menu_item_available (staff uniquement),
+     publication Realtime sur menu_items.
+
+Application avec la CLI Supabase :
+  npx supabase login
+  npx supabase link --project-ref <project-ref>
+  npx supabase db push --remote
+
+Note : la CLI v3 cible le stack local par defaut ; --remote est obligatoire.
+Alternative sans CLI : coller chaque fichier dans le SQL Editor du dashboard
+Supabase, dans l'ordre ci-dessus.
+
+4.4 Creer les comptes du personnel
+----------------------------------
+Methode recommandee (necessite SUPABASE_SECRET_KEY) :
+  /admin/personnel -> "Nouveau compte" : email, mot de passe provisoire,
+  espace (admin | kitchen | waiter). Le compte Auth et la ligne staff sont
+  crees ensemble ; si l'insertion staff echoue, le compte Auth est supprime.
+
+Creation manuelle :
+  1. Dashboard Supabase -> Authentication -> Users -> Add user.
+  2. Recuperer l'UUID et executer :
+     insert into public.staff (user_id, role)
+     values ('<uuid-du-compte>', 'admin');  -- admin | kitchen | waiter
+
+4.5 Regenerer les types TypeScript
+----------------------------------
+  npx supabase link --project-ref <project-ref>   (une fois)
+  npm run db:types
+
+Le script lance la CLI Supabase (--remote) et ecrit types/database.ts.
+Ce fichier est complete a la main pour certaines tables/RPC recents ;
+relancer la generation apres les migrations doit donner le meme resultat.
+
+4.6 Connexion du personnel
+--------------------------
+/staff/login : email + mot de passe (Supabase Auth), formulaire client
+LoginForm (components/staff/LoginForm.tsx).
+- Validation des champs cote navigateur (email valide, mot de passe non
+  vide) avant l'envoi.
+- Bouton afficher/masquer le mot de passe, indicateur de chargement et
+  champs desactives pendant l'envoi.
+- Les erreurs s'affichent dans la page sans rechargement (loginFormAction
+  dans app/staff/login/actions.ts, etat LoginState).
+- Succes : redirection vers staffHomePath(role) ou vers le parametre "next"
+  s'il est sur et autorise pour le role.
+- Erreurs affichees : "invalid" (identifiants), "no_access" (pas de ligne
+  staff), "config" (variables Supabase manquantes).
+- Deconnexion : bouton dans l'en-tete (logoutAction).
+
+
+================================================================================
+5. SCRIPTS NPM
+================================================================================
+
+  npm run dev        next dev                  (serveur de developpement)
+  npm run build      next build                (build production)
+  npm start          next start                (serveur production)
+  npm run lint       tsc --noEmit              (verification des types, strict)
+  npm test           vitest run                (tests unitaires)
+  npm run test:watch vitest                    (tests en mode watch)
+  npm run db:types   generation des types Supabase depuis le schema distant
+
+
+================================================================================
+6. PROBLEMES CONNUS ET DEPANNAGE
+================================================================================
+
+6.1 Crash Turbopack sur disque NTFS (ou reseau)
+-----------------------------------------------
+Symptomes :
+  - "Slow filesystem detected" au demarrage ;
+  - panic Rust "connect_task: task TaskId ... no longer exists (it was
+    garbage collected)" ;
+  - "TurbopackInternalError" et GET / en 500.
+Cause : le projet est sur une partition NTFS (/run/media/...), le watcher et
+le cache de Turbopack n'y sont pas fiables.
+Solutions :
+  a) Rapide : lancer avec Webpack :
+       npx next dev --webpack
+     (ou remplacer "dev": "next dev" par "dev": "next dev --webpack" dans
+     package.json). Verifie : le serveur demarre alors sans erreur.
+  b) Durable : deplacer le projet sur un disque Linux natif (ext4), refaire
+     npm install, puis relancer npm run dev normalement.
+
+6.2 "Another next dev server is already running"
+------------------------------------------------
+Un serveur occupe deja le port 3000. Utiliser le serveur existant, ou tuer le
+PID indique, ou lancer sur un autre port : npx next dev --webpack -p 3055.
+
+6.3 "Invalid Refresh Token: Refresh Token Not Found"
+----------------------------------------------------
+Ce message vient de @supabase/auth-js quand le navigateur envoie un vieux
+cookie de session dont le refresh token n'existe plus (ou a deja ete
+utilise). getUser() renvoie alors user = null. L'application considere
+l'utilisateur comme non connecte (redirection /staff/login). Ce n'est pas une
+cause de panne. Pour le faire disparaitre : effacer les cookies de
+localhost:3000 ou se reconnecter.
+
+6.4 Configuration Supabase invalide
+-----------------------------------
+getPublicEnv() lance une erreur si NEXT_PUBLIC_SUPABASE_URL ou
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY manque. Le proxy laisse alors les pages
+publiques fonctionner et redirige les zones protegees vers
+/staff/login?error=config. getSiteUrl() exige SITE_URL (URL absolue) pour la
+route QR.
+
+6.5 Migration en attente
+------------------------
+Plusieurs lectures tolerent une colonne ou une table absente :
+- getRestaurantSettings : valeurs par defaut 8 / 15 / 8 / 90.
+- listAdminMenu : si dietary_tags manque (PGRST205), la carte reste editable.
+- listTables : select * puis active par defaut true.
+- loadDietaryTags : en cas d'erreur, le menu s'affiche sans pastilles.
+- createOrder : le statut "table active" n'est verifie que si le trigger de la
+  migration staff_tools est installe.
+
+6.6 "La cle service est manquante"
+----------------------------------
+/admin/personnel a besoin de SUPABASE_SECRET_KEY (la cle publishable ne peut
+pas creer de compte Auth). Le message SERVICE_KEY_MISSING apparait si elle
+n'est pas configuree. Le reste de l'application continue de fonctionner.
+
+
+================================================================================
+7. ARBORESCENCE COMMENTEE DU PROJET
+================================================================================
+
+Racine
+------
+proxy.ts                 Remplace middleware.ts (Next 16). A chaque requete :
+                         - si config publique absente : laisse le public,
+                           redirige /staff et /admin vers le login ;
+                         - rafraichit la session Supabase (updateSession) ;
+                         - exige une session pour /staff et /admin ;
+                         - lit le role dans la table staff ;
+                         - redirige chaque role vers son espace (staffHomePath)
+                           et refuse un chemin hors de son perimetre
+                           (canAccessPath) vers /staff/access-denied.
+next.config.ts           En-tetes de securite (CSP adaptee a Next + Supabase,
+                         X-Frame-Options DENY, nosniff, Referrer-Policy,
+                         Permissions-Policy, HSTS), poweredByHeader false,
+                         images distantes autorisees depuis **.supabase.co.
+postcss.config.mjs       Plugin @tailwindcss/postcss.
+vitest.config.ts         Environnement node, tests/**/*.test.ts, alias @.
+tsconfig.json            Strict, noUncheckedIndexedAccess, alias @/* -> ./*.
+.env.example             Modele des variables d'environnement.
+README.md                Presentation, captures, installation, scenarios.
+DOCUMENTATION.txt        Ce document.
+AUDIT_REPORT.md          Rapport d'audit (constats, priorites, statut).
+FINAL_REPORT.md          Rapport final (corrections, fichiers, tests, restes).
+AGENTS.md                Regles internes pour l'agent Next.js.
+docs/design/             Maquettes HTML de reference (non executees).
+docs/screenshots/        Captures d'ecran generees depuis les maquettes.
+supabase/migrations/     Les 11 migrations SQL (voir section 4.3).
+
+app/
+----
+app/layout.tsx           Layout racine : lang fr, titre, robots noindex,
+                         viewport, fond creme (bg-cream-50), texte anthracite
+                         (text-ink), themeColor terracotta (#c15f3c).
+app/globals.css          Systeme de design centralise : palette terracotta/
+                         creme/anthracite, classes .tawla-card, .tawla-btn,
+                         .tawla-btn-primary, .tawla-btn-secondary, .tawla-input,
+                         .tawla-chip, .tawla-eyebrow ; anneau de focus visible,
+                         animations fade-up/fade-in/pulse-soft, respect de
+                         prefers-reduced-motion, styles d'impression conserves.
+app/page.tsx             Page d'accueil retravaillee (hierarchie visuelle,
+                         bouton "Espace personnel").
+app/confidentialite/page.tsx  Page de confidentialite (traduite, lit les
+                         reglages restaurants pour la retention).
+app/t/[token]/page.tsx   Ecran client. Lit ?lang= puis le cookie tawla_lang
+                         puis "fr". Charge getMenuByToken. Si jeton inconnu :
+                         ecran "QR code non reconnu" dans la langue. Sinon
+                         rend <ClientMenu menu token />.
+app/t/[token]/menu-papier/page.tsx  Menu imprimable A4 avec le QR code de la
+                         table (pour les clients sans telephone).
+app/staff/page.tsx       Aiguillage : requireStaffPage puis redirection vers
+                         l'espace du role.
+app/staff/login/page.tsx Page de connexion retravaillee, rend
+                         <LoginForm nextPath>.
+app/staff/login/actions.ts  loginAction / logoutAction (redirections) +
+                         loginFormAction / LoginState (erreurs affichees en
+                         place, redirection selon le role en cas de succes).
+app/staff/access-denied/page.tsx  Page "acces refuse".
+app/staff/actions.ts     Server Actions staff : updateOrderStatusAction,
+                         updateOrderItemReadyAction, fetchActiveOrdersAction,
+                         fetchOrderAction, handleServiceRequestAction,
+                         fetchServiceRequestsAction, createStaffOrderAction,
+                         updateStaffOrderAction, setMenuItemAvailableAction,
+                         setTableActiveAction, cancelOrderAction.
+                         Chaque action verifie la session staff et la
+                         permission du role (403 FORBIDDEN sinon).
+app/staff/billing-actions.ts  Actions encaissement : recordPaymentAction,
+                         closeSessionAction, fetchSplitAction,
+                         redeemRewardAction (role waiter ou admin).
+app/staff/cuisine/page.tsx  Espace cuisine : requireSpacePage("kitchen"),
+                         listActiveOrders + reglages seuils + listTodayFloor
+                         (historique du jour, repli [] si erreur), rend
+                         <KitchenBoard todayFloor> et <StaffHeader>.
+app/staff/serveur/page.tsx  Espace serveur : commandes actives, demandes,
+                         menu compact staff, disponibilites, numeros de
+                         tables, vue par table du jour, reglages -> rend
+                         <ServiceBoard> + <StaffHeader>.
+app/staff/serveur/addition/page.tsx  Page addition/encaissement (session de
+                         table, parts, paiements) -> <BillBoard>.
+app/staff/serveur/addition/... (composants associes dans components/staff)
+app/admin/layout.tsx     requireAdminPage, en-tete collant, navigation
+                         responsive <AdminNav> (page active, defilement
+                         horizontal sur mobile) et bouton de deconnexion.
+app/admin/page.tsx       Tableau de bord : getDailyStats (ventes hors
+                         annulations, temps moyen, plat le plus commande,
+                         annulations et motif principal) + panier moyen, note
+                         moyenne reelle (listRecentRatings), graphique en
+                         barres des plats les plus vendus du jour, cartes de
+                         liens rapides.
+app/admin/menu/page.tsx  Gestion de la carte : categories, plats, photos,
+                         tags, disponibilite, deplacement.
+app/admin/tables/page.tsx  Liste, creation de table, regeneration du jeton.
+app/admin/qr/page.tsx    Planche A6 imprimable (QrTicket + PrintButton).
+app/admin/avis/page.tsx  Avis : moyenne, liste, bloc prive notes <= 3.
+app/admin/annulations/page.tsx  Journal des annulations et top 5 motifs.
+app/admin/personnel/page.tsx  Comptes du personnel (liste, creation, role,
+                         suppression).
+app/admin/reglages/page.tsx  Reglages du restaurant (SettingsPanel).
+app/admin/tables/[id]/qr/route.ts  Route GET qui renvoie l'image PNG du QR
+                         code de la table (auth admin obligatoire ; 401/403/
+                         404/500 ; ?download=1 pour telecharger).
+app/admin/actions.ts     Server Actions admin du menu et des tables
+                         (requireAdminClient dans chacune).
+app/admin/settings-actions.ts  updateSettingsAction, exportLoyaltyAction,
+                         deleteLoyaltyAction, purgeDataAction.
+app/admin/personnel/actions.ts  createStaffMemberAction,
+                         updateStaffRoleAction, deleteStaffMemberAction
+                         (garde-fous : pas soi-meme, pas le dernier admin).
+
+app/api/  (routes HTTP ; voir section 9 pour le detail)
+---------
+app/api/orders/route.ts                 POST creer une commande client
+app/api/orders/[id]/status/route.ts     GET suivi d'une commande (polling)
+app/api/orders/[id]/cancel/route.ts     POST annulation client
+app/api/orders/[id]/rating/route.ts     POST noter une commande servie
+app/api/service-requests/route.ts       POST creer / DELETE annuler un appel
+app/api/table/orders/route.ts           POST "Ma table"
+app/api/table/bill/route.ts             POST addition cote client
+app/api/table/bill/split/route.ts       POST partage de l'addition (client)
+app/api/payments/webhook/route.ts       POST webhook du fournisseur de paiement
+
+components/
+-----------
+Client :
+- ClientMenu.tsx            Composant principal de l'ecran client : accueil
+                            (langue, prenom), menu (categories, recherche
+                            #dish-search, puces de categories, filtres
+                            regimes + allergenes, mode simple, aide), fiche
+                            plat en modale accessible (role dialog, Echap,
+                            quantite), panier, recapitulatif, confirmation,
+                            suivi, "Ma table", onglets, etc.
+- DishImage.tsx             Affichage 4:3 avec srcset/sizes, placeholder flou
+                            (image_blur), lazy loading, alt traduit ;
+                            degrade + initiale si pas de photo.
+- OrderRating.tsx           Formulaire 1-5 etoiles + commentaire apres
+                            commande servie.
+- ServiceRequestButtons.tsx Boutons Appeler le serveur / Addition (especes
+                            ou carte) / Eau, etat "Demande envoyee", annulation.
+- TableOrders.tsx           Vue "Ma table" (commandes partagees, totaux).
+- TableBill.tsx             Addition cote client et partage.
+
+Staff :
+- StaffHeader.tsx           En-tete staff : titre, role, email, navigation,
+                            deconnexion, <StaffAlerts>.
+- LoginForm.tsx             Formulaire de connexion client : validation
+                            des champs, afficher/masquer le mot de passe,
+                            chargement, messages d'erreur accessibles (aria).
+- StaffAlerts.tsx           Son (Web Audio), vibration, titre d'onglet
+                            clignotant quand l'onglet est en arriere-plan.
+- KitchenBoard.tsx          Tableau cuisine : colonnes Nouveau / En
+                            preparation / Pret, triees de la plus ancienne a
+                            la plus recente (priorisation), badge "En retard"
+                            selon wait_late_minutes, bouton agrandi, cartes
+                            animate-fade-up, cocher les plats, Commencer /
+                            Prete, historique du jour (commandes servies,
+                            prop todayFloor).
+- ServiceBoard.tsx          Tableau service : a servir, commandes actives,
+                            panneaux appels, rupture, tables, vue par table,
+                            commande assistee, edition, annulation motivee.
+- ServiceRequestsPanel.tsx  Panneau "Demandes des tables" (temps reel,
+                            paiement demande, bouton Traitee, compteur).
+- StaffOrderComposer.tsx    Formulaire "Prendre la commande d'une table".
+- FloorTools.tsx            Outils de salle (rupture d'un plat, tables
+                            ouvertes/fermees, vue par table).
+- BillBoard.tsx             Ecran addition/encaissement serveur (sessions
+                            ouvertes, partages, paiements, fidelite).
+
+Admin :
+- AdminNav.tsx              Navigation admin client : lien actif, defilement
+                            horizontal sur mobile.
+- ActionForm.tsx            Formulaire generique appelant une Server Action
+                            et affichant succes/erreur.
+- SettingsPanel.tsx         Formulaire des reglages + export/suppression
+                            fidelite + purge.
+- QrTicket.tsx              Chevalet A6 avec QR code et nom de la table.
+- PrintButton.tsx           Bouton window.print() (masque a l'impression).
+
+lib/
+----
+lib/env.ts                 Validation des variables publiques (Zod, en cache),
+                           getSiteUrl(), isPublicEnvConfigured(),
+                           getLoyaltyPepper(), getPaymentWebhookSecret(),
+                           getPaymentProviderName().
+lib/http.ts                parseLanguage, getRequestLanguage (Accept-Language),
+                           jsonError (statut HTTP + code + message localise +
+                           messages fr/ar/en + Retry-After + no-store),
+                           jsonOk (no-store).
+lib/action-result.ts       actionOk / actionError : conversion des erreurs
+                           en ActionResult localise.
+lib/logger.ts              logServerError / logServerWarning en JSON
+                           (pas de secrets).
+lib/rate-limit.ts          createRateLimiter : compteur en memoire par
+                           processus (fenetre fixe), avec Retry-After.
+lib/dates.ts               Journee du restaurant en heure de Tunis
+                           (Africa/Tunis, UTC+1) : restaurantDayRange.
+lib/qr.ts                  buildTableUrl(SITE_URL, token), generateQrPng.
+lib/orders/transitions.ts  Matrice ORDER_TRANSITIONS, canTransition,
+                           assertTransition, nextStatus.
+lib/orders/group.ts        groupOrdersByTable (regroupe par table, calcule
+                           l'attente), formatMoney.
+lib/loyalty/phone.ts       hashPhoneInput(telephone, LOYALTY_HASH_PEPPER) :
+                           normalisation + HMAC/SHA, renvoie null si invalide.
+lib/menu/dietary.ts        Fonctions pures : deduplication des tags, filtrage
+                           des plats selon les allergenes/regimes ;
+                           dietOptions, filterMenuCategories(categories,
+                           {excludedAllergens, requiredDiets, search}) ;
+                           anciens helpers (allergenOptions,
+                           filterCategoriesByAllergens) conserves.
+lib/i18n/client.ts         Toutes les chaines de l'ecran client en fr/ar/en
+                           (CLIENT_COPY, getClientCopy) ; nouvelles cles :
+                           recherche, categories, regimes, fiche plat,
+                           fermer, ajouter ; message d'annulation neutre
+                           (cancelledByYou) dans les 3 langues.
+lib/supabase/client.ts     Client navigateur (createBrowserClient).
+lib/supabase/server.ts     Client serveur lie a la session (cookies Next).
+lib/supabase/middleware.ts updateSession : rafraichit la session et recopie
+                           les cookies tournes sur la reponse.
+lib/supabase/service.ts    Client cle secrete (service_role), serveur
+                           uniquement ; isServiceClientConfigured().
+lib/auth/roles.ts          fetchStaffRole : lit le role dans staff.
+lib/auth/session.ts        getStaffSession, requireStaffPage,
+                           requireAdminPage, requireSpacePage (redirections).
+lib/auth/permissions.ts    staffHomePath, canAccessSpace, canAccessPath,
+                           allowedTargetStatuses, canSetOrderStatus,
+                           canMarkItemsReady, canHandleServiceRequests,
+                           canHandlePayments, SPACE_LABEL.
+lib/errors/app-error.ts    Classe AppError (code, statut HTTP, messages
+                           fr/ar/en, retryAfterSeconds, cause) + isAppError.
+lib/errors/catalog.ts      Catalogue des erreurs (code -> statut + messages).
+lib/errors/map-supabase.ts Traduction des messages d'erreur SQL/RPC en
+                           AppError (mapCreateOrderError, mapOrderActionError,
+                           mapServiceRequestError, mapHandleServiceRequestError,
+                           mapSubmitOrderRatingError).
+lib/validators/*.ts        Schemas Zod : order, service-request, menu, auth,
+                           staff, billing, loyalty.
+lib/services/*.ts          Acces aux donnees (voir ci-dessous).
+lib/hooks/useRealtimeOrders.ts          Abonnement Realtime aux commandes
+                           (chargement initial par Server Action, INSERT/
+                           UPDATE, refetch cible, deduplication, reconnexion
+                           exponentielle max 30 s, reprise sur evenement
+                           "online", nettoyage au demontage).
+lib/hooks/useRealtimeServiceRequests.ts Meme principe pour service_requests.
+lib/payments/provider.ts   Interface PaymentProvider (createIntent,
+                           verifyWebhook) et types PaymentIntent/WebhookEvent.
+lib/payments/fake.ts       Fournisseur factice local : providerRef
+                           "fake_<sessionId>", verification HMAC-SHA256 de
+                           l'en-tete x-payment-signature sur
+                           "<timestamp>.<corps brut>" avec tolerance de 300 s.
+lib/payments/index.ts      getPaymentProvider : fake si PAYMENT_PROVIDER=fake
+                           et secret configure, sinon null (desactive).
+
+lib/services (couche metier, cote serveur uniquement)
+-----------------------------------------------------
+- menu.ts           getMenuByToken (menu public traduit, uniquement les
+                    plats disponibles, categories vides retirees, tags),
+                    listStaffAvailability, getStaffMenu (menu compact staff).
+- orders.ts         createOrder, createStaffOrder, updateStaffOrder,
+                    submitOrderRating, getOrderTracking, listActiveOrders,
+                    fetchOrderById, updateOrderStatus, updateOrderItemReady,
+                    cancelMyOrder, cancelStaffOrder, getTableOrders.
+- service-requests.ts createServiceRequest, listOpenServiceRequests,
+                    cancelServiceRequest, handleServiceRequest.
+- admin-menu.ts     listAdminMenu, create/update/move category, create/
+                    update/move menu item, setMenuItemAvailable,
+                    getMenuItemImageUrls, clearMenuItemImage, tags.
+- upload.ts         uploadMenuImage (controle MIME + magic bytes + 2 Mo,
+                    Sharp : WebP 320/640/1280 sans agrandissement + placeholder
+                    24 px en data URI), deleteMenuImage, deleteMenuImageSet.
+- tables.ts         generateTableToken (24 octets -> 32 caracteres
+                    base64url), listTables, createTable, regenerateTableToken,
+                    getTableForQr, listTableNumbers.
+- staff.ts          listStaffMembers (email via admin API), createStaffMember
+                    (creation Auth puis staff, rollback si echec),
+                    updateStaffRole, deleteStaffMember (garde-fous dernier
+                    admin). Utilise la cle secrete.
+- billing.ts        getCustomerBill, getStaffBill, getCustomerSplit,
+                    getStaffSplit, recordPayment, closeTableSession,
+                    listOpenSessions.
+- loyalty.ts        earnLoyalty (best effort apres commande), redeemLoyaltyReward,
+                    exportLoyaltyData, deleteLoyaltyData (telephone hache).
+- settings.ts       getRestaurantSettings, updateRestaurantSettings
+                    (seuils d'attente, fidelite, retention).
+- stats.ts          getDailyStats (journee de Tunis, ventes hors annulations,
+                    top 5 plats, temps moyen created_at->ready_at, annulations
+                    et motif principal).
+- floor.ts          listTodayFloor (vue par table du jour).
+- staff-tools.ts    setMenuItemAvailable, setTableActive (RPC staff).
+- ratings.ts        listRecentRatings (notes, commentaire, code, table).
+- journal.ts        listCancellations (order_events d'annulation).
+- restaurant.ts     getPrimaryRestaurant (premiere ligne restaurants).
+- admin-guard.ts    requireStaffClient, requireAdminClient (Server Actions
+                    et routes : session + role, erreurs UNAUTHORIZED/FORBIDDEN).
+
+types/
+------
+types/database.ts  Types generes du schema Supabase (Tables, Functions...).
+types/app.ts       Types metier : OrderStatus, ACTIVE_ORDER_STATUSES,
+                   StaffRole, Language, MenuView, MenuItemView, ServiceRequest,
+                   OrderTrackingView, ActiveOrderView, BillView, BillSplitView,
+                   LoyaltyEarnResult, RestaurantSettings, DailyStats, etc.,
+                   avec des gardes isOrderStatus / isStaffRole / etc.
+
+
+================================================================================
+8. LES TROIS PARCOURS UTILISATEURS
+================================================================================
+
+8.1 Parcours client (60 secondes)
+---------------------------------
+1) Scan du QR code -> GET /t/<token>.
+   - Page serveur : langue = ?lang= > cookie tawla_lang > fr.
+   - getMenuByToken : get_table_by_token(token) -> table + restaurant ;
+     categories triees par position ; menu_items disponibles seulement ;
+     tags allergenes/regimes ; seuil fidelite.
+   - Jeton invalide -> ecran "QR code non reconnu" (fr/ar/en).
+2) Accueil : la table est reconnue, le client choisit la langue (cookie
+   tawla_lang) et saisit son prenom (memorise dans localStorage).
+3) Menu : puces d'acces rapide aux categories, champ de recherche
+   (#dish-search) sur le nom et la description dans la langue active,
+   filtres de regimes alimentaires (dietOptions, filterMenuCategories) en
+   plus des filtres allergenes (pastilles "Contient" ambre / "Convient"
+   vert ; tous les regimes requis), fiche plat en modale accessible
+   (photo, description, prix, tags, supplement d'epice/remarque si present,
+   choix de quantite, fermeture par Echap), ajout au panier.
+   - Mode simple : texte agrandi, boutons >= 48 px, guide en 3 etapes a la
+     premiere visite, preference conservee.
+   - "Besoin d'aide ?" cree une demande serveur de type other/waiter.
+   - Lien "Menu papier" -> /t/<token>/menu-papier (A4, imprimable).
+4) Panier : quantites 1-20, note de commande (<= 200), option "Pour la
+   table" par ligne, total affiche, ecran de recapitulatif avant envoi
+   ("Modifier" revient au menu, panier conserve dans localStorage).
+5) Envoi : POST /api/orders { token, person, items, note, shared, loyalty? }.
+   - Le serveur valide avec Zod (aucune cle inconnue), appelle la RPC
+     create_order, qui valide a nouveau cote SQL, recalcule le prix, verifie
+     disponibilite et table active, applique 10 commandes/minute/table
+     (verrou consultatif par table), cree commande + lignes, code court A-xx.
+   - Reponse 201 { orderId, status: "new", loyalty }.
+   - Si option fidelite : earnLoyalty est tente ; un echec n'annule jamais
+     la commande (best effort, avertissement journalise).
+6) Confirmation et suivi :
+   - Code court (A-01...), recapitulatif, statut en direct par polling
+     GET /api/orders/<id>/status toutes les 5 secondes (limite 60/min/IP).
+   - Etapes numerotees (texte + couleur), ETA estimated_wait_minutes()
+     (moyenne reelle 14 derniers jours, sinon default_wait_minutes = 12),
+     etat pret/non pret de chaque plat.
+   - Vibration + annonce aria-live quand la commande devient "ready".
+   - Annulation possible tant que statut "new" :
+     POST /api/orders/<id>/cancel { token } -> cancel_my_order.
+     Le message affiche est neutre (le suivi ne sait pas qui a annule).
+   - Une fois "served", formulaire de note :
+     POST /api/orders/<id>/rating { rating, comment } -> submit_order_rating.
+7) "Ma table" : POST /api/table/orders { token } -> table_orders(token).
+   Renvoie uniquement les commandes actives (new/preparing/ready) de la
+   table du jeton : code, prenom, statut, total, plats (partage/pret),
+   total de table.
+8) Appels de table : POST /api/service-requests { token, type, paymentMethod? }
+   (types waiter | bill | water | other ; paiement seulement pour "bill").
+   - Anti-doublon : si une demande ouverte du meme type existe deja pour la
+     table, la RPC renvoie la meme demande (et met a jour le paiement si
+     fourni).
+   - Limite SQL : 5 demandes / 10 minutes / table.
+   - Annulation : DELETE /api/service-requests { token, requestId }.
+9) Addition cote client : POST /api/table/bill { token } -> customer_bill ;
+   partage : POST /api/table/bill/split { token, mode, parts }.
+10) Rupture en direct : le client ecoute menu_items en Realtime. Un plat
+    passe indisponible disparait du panier et devient non commandable sans
+    rechargement.
+11) Coupure reseau : le panier et le suivi survivent (localStorage) ;
+    "Reessayer" renvoie la meme commande.
+
+8.2 Parcours cuisine
+--------------------
+- Connexion kitchen -> /staff/cuisine.
+- Chargement serveur : listActiveOrders (RLS staff) + seuils d'attente.
+- KitchenBoard + useRealtimeOrders : nouvelles commandes et mises a jour en
+  direct, sans rechargement. Les commandes sont triees de la plus ancienne
+  a la plus recente (priorisation) avant le regroupement par table.
+- Actions : "Commencer" (new -> preparing), "Prete" (preparing -> ready),
+  cocher un plat (order_items.ready), decocher.
+  updateOrderStatus passe aussi tous les plats a ready quand la commande
+  passe a ready/served.
+- Minuteur colore selon wait_warn_minutes (defaut 8, orange) et
+  wait_late_minutes (defaut 15, rouge) ; badge "En retard" sur les cartes
+  qui depassent wait_late_minutes.
+- Alertes StaffAlerts : activation du son requise une fois (politique des
+  navigateurs), puis bip Web Audio, vibration, titre clignotant.
+- Pas de bouton d'annulation en cuisine (geste de salle).
+- Historique du jour : section "Historique du jour" listant les commandes
+  servies du jour (listTodayFloor charge cote page, repli [] si erreur).
+
+8.3 Parcours serveur
+--------------------
+- Connexion waiter -> /staff/serveur (ou /admin pour admin).
+- Chargement serveur : commandes actives, demandes ouvertes, menu compact
+  staff, disponibilites, numeros de tables, vue du jour, reglages.
+- ServiceBoard :
+  - "A servir" : commandes pretes -> "Servie" (ready -> served).
+  - Demandes des tables (temps reel) : Traitee (handle_service_request,
+    handled_by = compte connecte).
+  - Prendre une commande a table (create_order_staff, prices recalcules,
+    created_by renseigne, mention "saisie par le serveur").
+  - Modifier une commande new (staff_update_order : lignes remplacees,
+    total recalcule, evenement edited_by_staff).
+  - Annuler avec motif (3-200 caracteres) : staff_cancel_order, evenement
+    cancelled_by_staff + motif.
+  - Rupture d'un plat en un geste : set_menu_item_available (RPC staff),
+    propage aux clients par Realtime.
+  - Tables ouvertes / fermees : set_table_active (RPC staff). Table fermee
+    -> commande refusee (table_inactive, 409).
+  - Vue par table du jour (listTodayFloor) : commandes, plats prets, servis.
+- Addition (/staff/serveur/addition) : sessions ouvertes, detail, partage
+  (egal / par personne / par article), encaissement especes ou carte,
+  pourboire, cloture de session, fidelite (remise recompense).
+  Toutes ces actions exigent canHandlePayments (waiter ou admin).
+
+8.4 Parcours administrateur
+---------------------------
+- /admin : statistiques du jour (journee Africa/Tunis) : ventes hors
+  annulations, temps moyen, panier moyen, note moyenne reelle des avis,
+  graphique en barres des plats les plus vendus, annulations, liens rapides.
+  Navigation responsive avec page active (AdminNav).
+- /admin/menu : creer/modifier categories et plats (noms fr/ar/en,
+  description_fr, prix >= 0, position), photo (upload verifie : MIME, magic
+  bytes, taille <= 2 Mo, conversion Sharp en 3 WebP + placeholder ; anciens
+  fichiers supprimes au remplacement ; nettoyage si l'insertion echoue),
+  tags allergenes/regimes (remplaces en bloc), disponibilite, deplacement
+  (echange de position avec le voisin), suppression de photo.
+- /admin/tables : creer une table (numero 1-999 unique par restaurant),
+  regenerer le jeton (invalide l'ancien QR immediatement).
+- /admin/qr : planche A6 imprimable et telechargement PNG.
+- /admin/avis : moyenne, liste (100 derniers), bloc prive notes <= 3.
+- /admin/annulations : journal (100 derniers) et top 5 des motifs.
+- /admin/personnel : creation (email, mot de passe >= 8, role), changement
+  de role, suppression. Impossible de supprimer/modifier son propre compte
+  en dernier admin (erreur LAST_ADMIN) ; suppression de son propre compte
+  bloquee.
+- /admin/reglages : loyaltyRewardThreshold (1-30), retentionDays (7-365),
+  waitWarnMinutes, waitLateMinutes (1-120, late >= warn) ; export /
+  suppression des donnees fidelite par telephone ; purge des donnees
+  anciennes (purge_stale_data).
+
+
+================================================================================
+9. ROUTES HTTP (API) EN DETAIL
+================================================================================
+
+Toutes les reponses JSON utilisent Cache-Control: no-store.
+Toutes les erreurs ont la forme :
+{ "error": { "code": "...", "message": "...", "messages": { "fr": "...",
+  "ar": "...", "en": "..." } } }
+La langue est deduite de l'en-tete Accept-Language (repli fr).
+Les erreurs internes sont journalisees cote serveur, jamais renvoyees.
+
+9.1 POST /api/orders — creer une commande client
+------------------------------------------------
+Corps attendu (createOrderSchema) :
+{
+  "token": "<jeton de table>",
+  "person": "<prenom 1-40>",
+  "items": [ { "menu_item_id": "<uuid>", "quantity": 1..20,
+               "shared": true|false } ],   // 1 a 30 lignes
+  "note": "<<= 200, optionnel>",
+  "loyalty": { "phone": "..." }            // optionnel
+}
+- Toute cle inconnue (prix, total...) est rejetee : 400 INVALID_INPUT.
+- Codes d'erreur de validation : INVALID_QUANTITY, INVALID_NAME,
+  INVALID_ITEMS, INVALID_INPUT.
+- Appelle create_order(token, person, items, note).
+- Erreurs SQL mappees : invalid_table -> 404 TABLE_NOT_FOUND ou INVALID_TABLE
+  selon le mapping ; rate_limited -> 429 RATE_LIMITED ; item_unavailable ->
+  409 ITEM_UNAVAILABLE ; table_inactive -> 409 TABLE_INACTIVE ; invalid_name
+  -> 400 INVALID_NAME ; invalid_note -> 400 INVALID_NOTE ; invalid_items /
+  invalid_quantity -> 400 ; inconnu -> 500 INTERNAL_ERROR.
+- Reponse 201 : { "orderId": "<uuid>", "status": "new", "loyalty": null |
+  { stamps, threshold, rewardsAvailable } }.
+
+9.2 GET /api/orders/<id>/status — suivi public
+----------------------------------------------
+- Limite : 60 requetes / minute / IP (en memoire). Reponse 429 RATE_LIMITED
+  avec Retry-After.
+- id doit etre un UUID valide, sinon 404 ORDER_NOT_FOUND.
+- Appelle order_tracking(id) : { code, status, personName, total, etaMinutes,
+  items: [ { id, name, quantity, ready, shared } ] }.
+- Reponse 200 : { id, code, status, personName, total, etaMinutes, items }.
+- Identifiant inconnu -> 404 (aucune fuite).
+
+9.3 POST /api/orders/<id>/cancel — annulation client
+----------------------------------------------------
+- Limite : 15 requetes / minute / IP.
+- Corps : { "token": "<jeton de table>" }.
+- Appelle cancel_my_order(token, orderId). La fonction verifie que la
+  commande appartient a la table du jeton et qu'elle est au statut "new".
+- Erreurs : autre table ou commande inconnue -> 404 ORDER_NOT_FOUND (meme
+  reponse, pas de fuite) ; statut different de "new" -> 409
+  ORDER_NOT_CANCELLABLE.
+- Reponse 200 : { "id": "<uuid>", "status": "cancelled" }.
+
+9.4 POST /api/orders/<id>/rating — noter une commande
+-----------------------------------------------------
+- Limite : 10 tentatives / minute / IP.
+- Corps : { "rating": 1..5 (entier), "comment": "<<= 300, optionnel>" }.
+- Appelle submit_order_rating(orderId, rating, comment).
+- La commande doit etre "served" et ne doit pas etre deja notee.
+- Erreurs : 400 INVALID_RATING / INVALID_INPUT ; 404 ORDER_NOT_FOUND ;
+  409 ORDER_NOT_SERVED ; 409 ALREADY_RATED.
+- Reponse 201 : { "ok": true }.
+
+9.5 POST / DELETE /api/service-requests
+---------------------------------------
+POST : limite 10/min/IP.
+  Corps : { "token": "...", "type": "waiter|bill|water|other",
+            "paymentMethod": "cash|card" (seulement si type = bill) }
+  Aucune autre cle acceptee (pas de table_id, statut, horodatage).
+  Appelle request_service(token, type) ou request_service(token, type,
+  paymentMethod) selon le cas.
+  Erreurs : 400 INVALID_SERVICE_TYPE / INVALID_INPUT ; 404 TABLE_NOT_FOUND ;
+  429 SERVICE_RATE_LIMITED (avec Retry-After) ; 409 TABLE_INACTIVE...
+  Reponse 201 : { id, type, paymentMethod, status: "open" }.
+DELETE : annule un appel encore ouvert.
+  Corps : { "token": "...", "requestId": "<uuid>" }.
+  Appelle cancel_service_request(token, requestId) (supprime seulement si
+  la demande appartient a la table du jeton et est encore "open").
+  Reponse 200 : { id, status: "cancelled" }.
+
+9.6 POST /api/table/orders — Ma table
+-------------------------------------
+- Limite : 40/min/IP.
+- Corps : { "token": "..." }.
+- Appelle table_orders(token) : uniquement les commandes actives de la table
+  du jeton.
+- Reponse 200 : { tableNumber, orders: [ { id, code, personName, status,
+  total, createdAt, items: [ { name, quantity, ready, shared } ] } ], total }.
+- Jeton invalide -> 404/400 INVALID_TABLE.
+
+9.7 POST /api/table/bill — addition client
+------------------------------------------
+- Limite : 40/min/IP.
+- Corps : { "token": "..." }.
+- Appelle customer_bill(token). Renvoie null si aucune session de table
+  n'existe encore.
+- Reponse 200 : BillView { sessionId, tableNumber, restaurantName, currency,
+  openedAt, closedAt, total, paid, remaining, orders: [ { id, code,
+  personName, status, total, paid, items } ], payments: [ { id, orderId,
+  method, amount, tip, status, createdAt } ] }.
+
+9.8 POST /api/table/bill/split — partage client
+-----------------------------------------------
+- Limite : 40/min/IP.
+- Corps : { "token": "...", "mode": "equal|person|item", "parts": n }.
+- Appelle bill_split_by_token(token, mode, parts).
+- Reponse 200 : { mode, total, shares: [ { label, amount } ] }.
+
+9.9 POST /api/payments/webhook — webhook paiement
+-------------------------------------------------
+- Si aucun fournisseur n'est configure (PAYMENT_PROVIDER != fake ou secret
+  manquant) : erreur 500 INTERNAL_ERROR (le webhook n'ecrit rien).
+- Lit le corps BRUT avec request.text(), puis provider.verifyWebhook :
+  en-tetes x-payment-timestamp et x-payment-signature =
+  HMAC-SHA256("<timestamp>.<corps>", PAYMENT_WEBHOOK_SECRET) en hexadecimal,
+  tolerance +/- 300 secondes. Signature absente/perimee/invalide -> 401
+  INVALID_SIGNATURE.
+- Utilise la cle secrete (service_role), exige SUPABASE_SECRET_KEY.
+- Cherche payments.provider_ref = event.providerRef. Reference inconnue :
+  200 { received: true, applied: false } (pour arreter les reessais).
+- Montant different du montant enregistre -> erreur INVALID_INPUT (refus).
+- Seul pending -> paid/failed est applique (idempotent, jamais en arriere).
+- Reponse : 200 { received: true, applied: true|false }.
+
+9.10 GET /admin/tables/<id>/qr — image PNG du QR code
+-----------------------------------------------------
+- Pas de session : 401 { error: "unauthorized" }.
+- Role != admin : 403 { error: "forbidden" }.
+- id non UUID ou table inconnue : 404.
+- Construit buildTableUrl(SITE_URL, token) puis generateQrPng.
+- Renvoie image/png, Cache-Control private no-store,
+  Content-Disposition inline (ou attachment si ?download=1),
+  nom tawla-table-<numero>.png.
+- Runtime nodejs (necessaire pour la generation PNG).
+- Ne passe pas par le proxy pour l'auth ? Verification faite dans la route.
+
+
+================================================================================
+10. SERVER ACTIONS (FORMULAIRES SERVEUR)
+================================================================================
+
+Principe general :
+- Admin : chaque action commence par requireAdminClient() (session + role
+  admin), valide l'entree avec Zod, appelle un service, puis
+  revalidatePath(...). Erreur -> actionError (code + message fr).
+- Staff : requireStaffSession() (session + ligne staff), puis controle de
+  permission (canSetOrderStatus, canMarkItemsReady, canHandleServiceRequests,
+  canHandlePayments) ; sinon AppError("FORBIDDEN").
+- Billing : controle canHandlePayments (waiter ou admin).
+
+10.1 app/staff/actions.ts
+- updateOrderStatusAction({ orderId, status }) : role autorise pour le statut
+  cible ; updateOrderStatus ; revalide /staff/cuisine et /staff/serveur.
+- updateOrderItemReadyAction({ orderItemId, ready }) : cuisine/admin.
+- fetchActiveOrdersAction() : liste des commandes actives (pour le hook
+  Realtime).
+- fetchOrderAction(orderId) : une commande.
+- handleServiceRequestAction({ requestId }) : serveur/admin.
+- fetchServiceRequestsAction() : demandes ouvertes.
+- createStaffOrderAction({ tableId, person, items, note }) : serveur/admin.
+- updateStaffOrderAction({ orderId, person, items, note }) : serveur/admin.
+- setMenuItemAvailableAction({ itemId, available }) : tout le personnel.
+- setTableActiveAction({ tableId, active }) : tout le personnel.
+- cancelOrderAction({ orderId, reason }) : exige canSetOrderStatus(role,
+  "cancelled") (serveur/admin), motif 3-200.
+
+10.2 app/staff/billing-actions.ts
+- recordPaymentAction({ sessionId, method, amount, tip?, orderId? }).
+- closeSessionAction({ sessionId }).
+- fetchSplitAction({ sessionId, mode, parts? }).
+- redeemRewardAction({ phone }) : remise d'une recompense fidelite.
+
+10.3 app/admin/actions.ts
+- createCategoryAction, updateCategoryAction, moveCategoryAction.
+- createMenuItemAction, updateMenuItemAction, moveMenuItemAction,
+  setMenuItemAvailableAction, deleteMenuItemImageAction.
+- createTableAction, regenerateTableTokenAction.
+  (Les actions d'image gerent l'upload et la suppression des fichiers
+  Storage associes.)
+
+10.4 app/admin/settings-actions.ts
+- updateSettingsAction : seuils d'attente, fidelite, retention.
+- exportLoyaltyAction({ phone }) : export des donnees fidelite.
+- deleteLoyaltyAction({ phone }) : suppression (droit a l'effacement).
+- purgeDataAction() : purge des donnees anciennes (purge_stale_data).
+
+10.5 app/admin/personnel/actions.ts
+- createStaffMemberAction({ email, password, role }).
+- updateStaffRoleAction({ userId, role }) : impossible de se retirer le role
+  admin a soi-meme ; impossible de retirer le dernier admin.
+- deleteStaffMemberAction({ userId }) : impossible de se supprimer soi-meme
+  ni de supprimer le dernier admin.
+
+10.6 app/staff/login/actions.ts
+- loginAction(formData) : verifie la config, valide email/mot de passe,
+  signInWithPassword, verifie la ligne staff, redirige vers next (si
+  autorise) ou staffHomePath(role).
+- loginFormAction(prevState, formData) : variante pour <LoginForm> ; renvoie
+  un LoginState { error?, code?, email? } affiche dans la page en cas
+  d'echec, et redirige comme loginAction en cas de succes.
+- logoutAction() : signOut puis redirection /staff/login.
+
+
+================================================================================
+11. PAGES ET COMPOSANTS D'INTERFACE
+================================================================================
+
+11.1 Client (/t/<token>)
+------------------------
+ClientMenu geres cote navigateur (state React) :
+- accueil (langue, prenom), menu (recherche, puces de categories, filtres
+  regimes et allergenes, fiche plat en modale accessible), panier,
+  recapitulatif, confirmation, suivi, ma table, addition.
+- Le panier, le prenom, la note, l'option partagee et la commande en cours
+  sont stockes dans localStorage.
+- Langue : selecteur fr/ar/en ; en arabe dir="rtl" ; cookie tawla_lang.
+- Polling du suivi toutes les 5 s ; arret quand la commande est servie ou
+  annulee ; vibration et aria-live au passage a "ready".
+- Realtime sur menu_items (Supabase browser client) pour les ruptures.
+- Etats speciaux prevus : rupture, hors connexion, QR invalide, cuisine
+  fermee, commande introuvable.
+- Mode simple (texte agrandi, boutons >= 48 px, guide 3 etapes).
+- Styles : classes .tawla-* de app/globals.css (cartes, boutons, champs,
+  puces, focus visible).
+
+11.2 Staff (/staff/cuisine, /staff/serveur, /staff/serveur/addition)
+-------------------------------------------------------------------
+- En-tete commun StaffHeader (titre, role, email, liens selon role,
+  deconnexion, StaffAlerts).
+- Connexion : LoginForm (validation, afficher/masquer le mot de passe,
+  chargement, erreurs en place).
+- KitchenBoard : colonnes Nouveau / En preparation / Pret triees de la plus
+  ancienne a la plus recente, cartes de commande (code, table, prenom,
+  lignes avec cases pret, note, minuteur colore, badge "En retard"),
+  boutons d'action agrandis, historique du jour des commandes servies.
+- ServiceBoard : sections A servir, Demandes, Commandes actives,
+  outils de salle.
+- StaffAlerts : son (Web Audio), vibration, titre clignotant.
+- BillBoard : sessions ouvertes, detail addition, partage, paiement,
+  cloture, fidelite.
+
+11.3 Admin (/admin/*)
+---------------------
+- AdminLayout : requireAdminPage + en-tete collant + AdminNav (page
+  active, defilement horizontal sur mobile) + deconnexion.
+- Tableau de bord (/admin) : ventes, temps moyen, panier moyen, note
+  moyenne reelle, graphique en barres des plats les plus vendus, liens
+  rapides.
+- SettingsPanel : seuils, fidelite, retention, zone export/suppression
+  fidelite et purge.
+- ActionForm : enveloppe generique d'un formulaire (etat pending, succes,
+  message d'erreur).
+- QrTicket : chevalet A6 (nom de la table, QR, instructions).
+- PrintButton : impression navigateur ; la barre de navigation porte la
+  classe no-print pour ne pas s'imprimer.
+
+
+================================================================================
+12. BASE DE DONNEES SUPABASE : TABLES, COLONNES, INDEX, TRIGGERS
+================================================================================
+
+12.1 Tables principales
+-----------------------
+restaurants
+  id uuid PK, name (1-120), currency (1-8, defaut 'TND')
+  + default_wait_minutes int defaut 12 (1-120)
+  + loyalty_reward_threshold int defaut 8
+  + retention_days int defaut 90 (7-365)
+  + wait_warn_minutes int defaut 8 (1-120)
+  + wait_late_minutes int defaut 15 (>= warn, <= 240)
+  Une seule ligne est utilisee (mono-restaurant), creee par la migration 1.
+
+tables
+  id uuid PK, restaurant_id FK restaurants, number int (1-999),
+  token text unique (16-128), active boolean defaut true
+  Contraintes : (restaurant_id, number) unique.
+  Le jeton est un secret : 32 caracteres base64url generes par le serveur
+  (randomBytes(24)).
+
+categories
+  id uuid PK, restaurant_id FK, name_fr/name_ar/name_en (1-80),
+  position int >= 0.
+
+menu_items
+  id uuid PK, category_id FK categories, name_fr/name_ar/name_en (1-80),
+  description_fr (<= 500, null), price numeric(10,3) >= 0,
+  image_url text, image_variants jsonb { thumb, card, full },
+  image_blur text (data URI WebP), available boolean defaut true,
+  position int >= 0.
+  available = false couvre a la fois "en rupture" et "masque aux clients".
+
+orders
+  id uuid PK, table_id FK tables (restrict),
+  person_name (1-40), status text check (new | preparing | ready | served
+  | cancelled), total numeric(10,3) >= 0, note (<= 200),
+  created_at timestamptz, ready_at, served_at,
+  code text unique ('A-01'...), created_by uuid FK staff (set null),
+  session_id uuid FK table_sessions (set null).
+  Index : (table_id, created_at desc), (status, created_at),
+  (table_id, status, created_at), unique (code), (session_id).
+
+order_items
+  id uuid PK, order_id FK orders (cascade), menu_item_id FK menu_items
+  (restrict), name text (snapshot du name_fr), unit_price numeric(10,3),
+  quantity int 1-20, ready boolean defaut false, shared boolean defaut false.
+  Index : (order_id), (menu_item_id).
+
+staff
+  user_id uuid PK FK auth.users (cascade),
+  role text check (admin | kitchen | waiter).
+  Pas de restaurant_id (mono-restaurant).
+
+order_events (phase A)
+  id uuid PK, order_id FK orders (cascade), event (1-40), actor uuid FK
+  staff (set null), reason (null ou 3-200), created_at.
+  Evenements : status_preparing, status_ready, status_served,
+  cancelled_by_guest, cancelled_by_staff, created_by_staff, edited_by_staff.
+  Index : (order_id, created_at desc).
+
+service_requests
+  id uuid PK, table_id FK tables, type check (waiter | bill | water | other),
+  status check (open | handled), payment_method check (cash | card | null),
+  created_at, handled_at, handled_by FK staff.
+  RLS : lecture staff ; ecriture par les fonctions SQL.
+
+order_ratings
+  id uuid PK, order_id uuid unique FK orders (cascade),
+  rating int 1-5, comment (<= 300), created_at.
+  Une note par commande.
+
+table_sessions (phase B)
+  id uuid PK, table_id FK tables (cascade), opened_at, closed_at.
+  Index unique partiel : une seule session ouverte (closed_at null) par
+  table a la fois.
+
+payments
+  id uuid PK, session_id FK table_sessions (cascade), order_id FK orders
+  (set null), method check (cash | card | online), amount > 0,
+  tip >= 0 defaut 0, status check (pending | paid | failed) defaut 'paid',
+  provider_ref text (index unique partiel), recorded_by FK staff (set null),
+  created_at, paid_at.
+
+loyalty_accounts
+  id uuid PK, phone_hash text unique (hex 32-128), first_name (1-40),
+  stamps >= 0, rewards_available >= 0, last_activity_at, created_at.
+  Aucun numero de telephone en clair : seul le hachage HMAC avec le secret
+  serveur LOYALTY_HASH_PEPPER est stocke.
+
+loyalty_transactions
+  id uuid PK, account_id FK loyalty_accounts (cascade), order_id FK orders
+  (set null), kind check (earn | redeem | adjust), delta int, created_at.
+  Index unique partiel : un seul "earn" par commande.
+
+dietary_tags
+  id uuid PK, code unique, kind check (allergen | diet),
+  name_fr/name_ar/name_en, position. 11 tags de reference (migration 10).
+
+menu_item_tags
+  menu_item_id FK menu_items (cascade), tag_id FK dietary_tags (cascade),
+  PK (menu_item_id, tag_id).
+
+12.2 Triggers
+-------------
+- trg_enforce_order_status_transition (BEFORE UPDATE status sur orders) :
+  n'autorise que new->preparing/cancelled, preparing->ready/cancelled,
+  ready->served/cancelled ; sinon exception invalid_status_transition.
+- trg_set_order_code (BEFORE INSERT orders) : attribue 'A-' || lpad(seq, 2,
+  '0') si code est nul (sequence order_code_seq, unique a vie).
+- trg_log_order_status_event (AFTER UPDATE status orders) : insere
+  'status_<nouveau>' dans order_events pour tout changement sauf cancelled
+  (les annulations sont tracees par les fonctions dediees avec motif).
+- trg_set_order_status_timestamps : remplit ready_at / served_at.
+- trg_enforce_active_table (BEFORE INSERT orders) : leve table_inactive si
+  la table n'existe pas ou est fermee (active = false). S'applique aux
+  commandes client et staff.
+- Storage : politiques sur le bucket menu-images.
+- Realtime : publication supabase_realtime sur orders (base), service_requests
+  (migration 6), menu_items (migration 11).
+
+12.3 Index notables
+-------------------
+tables(restaurant_id), categories(restaurant_id, position),
+menu_items(category_id, position), orders(table_id, created_at desc),
+orders(status, created_at), orders(code) unique,
+order_items(order_id), order_items(menu_item_id),
+order_events(order_id, created_at desc), order_ratings(created_at desc),
+payments(session_id, created_at desc), payments(provider_ref) unique partiel,
+table_sessions(table_id, opened_at desc), table_sessions une ouverte/table,
+loyalty_transactions(account_id, created_at desc), un earn/commande.
+
+
+================================================================================
+13. FONCTIONS SQL (RPC) APPELEES PAR L'APPLICATION
+================================================================================
+
+Toutes sont SECURITY DEFINER avec search_path = public, pg_temp, et les
+droits d'execution sont accordes explicitement (anon/authenticated selon le
+cas). Les fonctions internes _... ne sont pas executables par les clients.
+
+13.1 Aides d'autorisation
+-------------------------
+- is_staff() : vrai si auth.uid() a une ligne dans staff.
+- is_admin() : vrai si auth.uid() a une ligne staff avec role admin.
+
+13.2 Lecture publique par jeton
+-------------------------------
+- get_table_by_token(p_token) : renvoie id, number, restaurant_id,
+  restaurant_name, currency. Evite d'exposer tous les jetons.
+- estimated_wait_minutes() : ceil(moyenne (ready_at - created_at) des
+  commandes ready/served des 14 derniers jours), sinon
+  restaurants.default_wait_minutes, sinon 12.
+- order_tracking(p_id) : json { code, status, personName, total, etaMinutes,
+  items: [ { id, name, quantity, ready, shared } ] }. Acces par UUID non
+  devinable.
+- table_orders(p_token) : json { tableNumber, orders: [ actives de la table
+  uniquement ], total }.
+
+13.3 Commandes
+--------------
+- create_order(p_token, p_person, p_items, p_note) : valide jeton, prenom,
+  note, lignes (1-30, UUID de plats, quantite 1-20, shared bool), verifie
+  que tous les plats existent, sont disponibles et appartiennent au
+  restaurant de la table ; verrou consultatif par table ; limite 10
+  commandes / minute glissante / table ; calcule le total depuis
+  menu_items ; insere commande + lignes ; renvoie l'uuid. Erreurs :
+  invalid_table, invalid_name, invalid_note, invalid_items,
+  invalid_quantity, item_unavailable, rate_limited (+ table_inactive via
+  trigger). Reprend la session de table ouverte (_ensure_open_session).
+- cancel_my_order(p_token, p_order_id) : verifie que la commande appartient
+  a la table du jeton (sinon order_not_found, identique pour une autre
+  table) et est au statut new (sinon order_not_cancellable) ; passe a
+  cancelled ; insere cancelled_by_guest.
+- create_order_staff(p_table_id, p_person, p_items, p_note) : exige
+  is_staff() (sinon not_staff) ; memes validations et calcul de prix ;
+  created_by = auth.uid() ; evenement created_by_staff.
+- staff_update_order(p_id, p_person, p_items, p_note) : exige is_staff() ;
+  seulement si statut new (sinon order_not_editable) ; remplace les lignes,
+  recalcule le total, evenement edited_by_staff.
+- staff_cancel_order(p_id, p_reason) : exige is_staff() ; motif nettoye
+  3-200 (sinon invalid_reason) ; statut initial new/preparing/ready (sinon
+  order_not_cancellable) ; passe a cancelled ; evenement cancelled_by_staff
+  avec acteur et motif.
+- submit_order_rating(p_order_id, p_rating, p_comment) : note 1-5
+  (invalid_rating), commentaire <= 300 (invalid_comment), commande existante
+  (order_not_found), statut served (order_not_served), une seule note
+  (already_rated).
+- order_status(p_id) (base) : renvoie le statut ; remplacee par
+  order_tracking dans l'application.
+
+13.4 Appels de table
+--------------------
+- request_service(p_token, p_type) et request_service(p_token, p_type,
+  p_payment_method) : valide jeton (invalid_table), type (invalid_service_type),
+  paiement cash/card seulement pour bill (invalid_payment_method) ; verrou
+  par table ; si une demande ouverte du meme type existe, renvoie son id
+  (et met a jour le paiement si fourni) ; sinon limite 5 demandes /
+  10 minutes / table (service_rate_limited) ; insere une demande open.
+- cancel_service_request(p_token, p_request_id) : supprime une demande
+  ouverte de la table du jeton.
+- handle_service_request(p_id) : exige is_staff() (not_staff) ; marque
+  handled + handled_at + handled_by = auth.uid() ; erreurs
+  service_request_not_found, deja traitee.
+
+13.5 Outils personnel
+---------------------
+- set_menu_item_available(p_item_id, p_available) : is_staff() requis ;
+  invalid_item si le plat n'existe pas.
+- set_table_active(p_table_id, p_active) : is_staff() requis ;
+  invalid_table si la table n'existe pas.
+
+13.6 Sessions, additions, paiements (phase B)
+---------------------------------------------
+- _ensure_open_session(p_table_id) : renvoie la session ouverte de la table
+  ou en cree une.
+- customer_bill(p_token) : addition JSON de la table du jeton (session
+  ouverte, commandes non annulees, paiements) ou null.
+- staff_table_bill(p_session_id) : meme contenu pour le personnel
+  (is_staff()).
+- bill_split_by_token(p_token, p_mode, p_parts) et
+  bill_split_by_session(p_session_id, p_mode, p_parts) : partage en parts
+  egales (equal), par personne (person) ou par article (item) ; arrondi en
+  millimes (_split_millimes) ; renvoie { mode, total, shares: [ { label,
+  amount } ] }.
+- record_table_payment(p_session_id, p_method, p_amount, p_tip, p_order_id?) :
+  enregistre un paiement cash/card (ou online), controle le solde en base,
+  renvoie l'uuid du paiement. Reserve au personnel.
+- close_table_session(p_session_id) : cloture la session (closed_at),
+  possible selon l'etat des paiements (regles en base).
+
+13.7 Fidelite (phase B)
+-----------------------
+- loyalty_earn(p_token, p_order_id, p_phone_hash, p_first_name) : ajoute un
+  tampon (un seul par commande), met a jour l'activite ; renvoie { stamps,
+  threshold, rewardsAvailable }. Appele avec un hachage de telephone.
+- loyalty_redeem(p_phone_hash) : consomme une recompense ; renvoie
+  { rewardsAvailable }.
+- loyalty_export(p_phone_hash) : renvoie prenom, tampons, recompenses,
+  dates et transactions (droit d'acces).
+- loyalty_delete(p_phone_hash) : supprime le compte et ses transactions
+  (droit a l'effacement).
+- purge_stale_data() : purge les donnees plus anciennes que retention_days.
+
+13.8 Droits service_role (migration 8)
+--------------------------------------
+Le role service_role recoit uniquement le necessaire : CRUD sur staff pour
+la gestion des comptes, lecture sur les autres tables utilisees par les
+routes serveur (webhook paiement notamment).
+
+
+================================================================================
+14. SECURITE : RLS, PRIVILEGES, GARDES, EN-TETES, LIMITES
+================================================================================
+
+14.1 RLS (Row Level Security) - resume par table
+------------------------------------------------
+- restaurants : lecture anon + authenticated ; ecriture admin.
+- tables : lecture staff authentifie ; ecriture admin ; anon n'a AUCUN
+  privilege sur la table (resolution uniquement via get_table_by_token).
+- categories, menu_items : lecture publique ; ecriture admin.
+- orders : lecture staff uniquement ; update limite a la colonne status pour
+  les authentifies (RLS staff) ; anon n'a aucun privilege (creation via
+  create_order).
+- order_items : lecture staff ; mise a jour staff (colonne ready).
+- staff : lecture de sa propre ligne (user_id = auth.uid()) ou admin ;
+  ecriture admin.
+- order_events : lecture staff ; ecriture par fonctions uniquement.
+- order_ratings : lecture staff ; anon n'a aucun privilege (ecriture via
+  submit_order_rating).
+- service_requests : lecture staff ; ecriture par fonctions.
+- table_sessions, payments, loyalty_accounts, loyalty_transactions : lecture
+  staff ; ecriture par fonctions.
+- dietary_tags, menu_item_tags : lecture publique ; ecriture admin.
+
+14.2 Privileges SQL (grants)
+----------------------------
+Le schema de base revoque tout sur les tables puis accorde :
+- anon : select sur restaurants, categories, menu_items uniquement ;
+- authenticated : select sur toutes les tables publiques, insert/update/
+  delete sur restaurants, tables, categories, menu_items, staff ;
+  update(status) seulement sur orders ; select sur order_items, order_events.
+- execute des RPC : anon + authenticated pour les fonctions publiques
+  (get_table_by_token, create_order, order_status/order_tracking,
+  table_orders, request_service, cancel_my_order, cancel_service_request,
+  submit_order_rating, estimated_wait_minutes, customer_bill,
+  bill_split_by_token, loyalty_earn...) ; authenticated seulement pour les
+  fonctions staff (create_order_staff, staff_update_order,
+  staff_cancel_order, set_menu_item_available, set_table_active,
+  handle_service_request, staff_table_bill, bill_split_by_session,
+  record_table_payment, close_table_session, loyalty_redeem/export/delete...).
+- Les fonctions internes (_validate_order_items, _order_items_total,
+  _insert_order_lines, _ensure_open_session, _bill_payload, _split_millimes,
+  _bill_split) ne sont pas executables par les clients.
+
+14.3 Defense en profondeur cote application
+-------------------------------------------
+1. proxy.ts : session + role + chemin autorise pour /staff et /admin.
+2. Pages serveur : requireStaffPage / requireAdminPage / requireSpacePage.
+3. Server Actions : requireStaffClient / requireAdminClient + permission
+   metier (canSetOrderStatus, canMarkItemsReady, canHandleServiceRequests,
+   canHandlePayments).
+4. Services et routes : relecture du statut en base avant transition,
+   validation Zod stricte (pas de cles inconnues), arguments RPC exacts.
+5. Base : RLS + privileges + triggers + validations dans les fonctions SQL.
+6. Routes publiques : limitation de debit en memoire + limites SQL
+   partagees (commandes 10/min/table, demandes 5/10 min/table).
+7. La cle secrete (SUPABASE_SECRET_KEY) n'est lue que dans
+   lib/supabase/service.ts, importe uniquement par les services serveur
+   (staff.ts, webhook). Jamais de prefixe NEXT_PUBLIC_.
+8. Aucun message SQL ou stack trace renvoye au client : AppError + catalogue
+   localise, details journalises en JSON cote serveur.
+
+14.4 En-tetes HTTP (next.config.ts)
+-----------------------------------
+- Content-Security-Policy : default-src 'self' ; script-src 'self'
+  'unsafe-inline' (+ 'unsafe-eval' en dev) ; style-src 'self' 'unsafe-inline' ;
+  img-src 'self' data: blob: <origine Supabase> ; connect-src 'self'
+  <origine Supabase> <ws Supabase> ; frame-ancestors 'none' ; etc.
+- X-Frame-Options: DENY
+- X-Content-Type-Options: nosniff
+- Referrer-Policy: strict-origin-when-cross-origin
+- Permissions-Policy: camera=(), microphone=(), geolocation=()
+- Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+- poweredByHeader: false ; robots noindex/nofollow.
+
+14.5 Limites de debit (en memoire, par instance)
+------------------------------------------------
+- GET /api/orders/<id>/status   : 60 / min / IP
+- POST /api/orders/<id>/rating  : 10 / min / IP
+- POST /api/orders/<id>/cancel  : 15 / min / IP
+- POST /api/service-requests    : 10 / min / IP
+- POST /api/table/orders        : 40 / min / IP
+- POST /api/table/bill          : 40 / min / IP
+- POST /api/table/bill/split    : 40 / min / IP
+Limites faisant autorite en base (partagees entre instances) :
+- create_order : 10 commandes / minute glissante / table
+- request_service : 5 demandes / 10 minutes / table
+En production multi-instances, remplacer le compteur memoire par un stockage
+partage (Upstash Redis ou Postgres).
+
+14.6 Verification manuelle des RLS (rappels)
+--------------------------------------------
+Avec la cle publishable seule :
+- GET /rest/v1/orders?select=*      -> 401/403, jamais de lignes.
+- GET /rest/v1/tables?select=*      -> 401/403, jamais de jetons.
+- POST /rest/v1/orders              -> refuse.
+- GET /rest/v1/staff                -> [] (ou refus).
+- GET /rest/v1/order_ratings        -> 401/403.
+Le menu public (categories, menu_items) reste lisible.
+
+14.7 Upload d'images : controles
+--------------------------------
+- Type MIME declare dans {image/jpeg, image/png, image/webp}.
+- Taille > 0 et <= 2 Mo (MAX_IMAGE_BYTES).
+- Verification par magic bytes (JPEG FF D8 FF, PNG 89 50 4E 47..., WebP
+  RIFF....WEBP) : un PDF renomme .jpg est refuse (UNSUPPORTED_FILE_TYPE).
+- Lecture des dimensions par Sharp (echec -> refus).
+- Conversion en WebP 320 / 640 / 1280 px (sans agrandissement, qualite 78)
+  + placeholder 24 px qualite 40 en data URI.
+- En cas d'echec en cours de route : suppression des tailles deja envoyees
+  (pas de fichiers orphelins) ; en cas d'echec d'insertion SQL, l'appelant
+  supprime les fichiers envoyes.
+- Noms de fichiers : <restaurantId>/<uuid>-<taille>.webp.
+
+
+================================================================================
+15. TEMPS REEL (REALTIME) ET HOOKS
+================================================================================
+
+15.1 Cote serveur / base
+------------------------
+Publications Realtime :
+- orders (base) : INSERT/UPDATE pour les boards cuisine et service.
+- service_requests (migration 6) : INSERT/UPDATE/DELETE pour le panneau des
+  demandes.
+- menu_items (migration 11) : UPDATE pour la rupture en direct chez le
+  client.
+Les RLS s'appliquent au Realtime : seuls le personnel authentifie recoit les
+commandes ; les clients recoivent les changements de menu_items (lecture
+publique).
+
+15.2 useRealtimeOrders
+----------------------
+- Chargement initial via la Server Action fetchActiveOrdersAction.
+- Abonnement postgres_changes sur orders (INSERT, UPDATE).
+- Refetch cible de la commande (fetchOrderAction) pour obtenir table et
+  lignes, puis fusion ; deduplication par id ; tri.
+- Si une commande quitte les statuts actifs, elle sort de la liste.
+- Reconnexion avec delai exponentiel (max 30 s), reprise sur l'evenement
+  navigateur "online", statut de connexion exposes (badge "Reconnexion...").
+- Nettoyage complet (unsubscribe, timers, listeners) au demontage.
+- Les board staff ecoutent aussi les seuils d'attente (minuteurs).
+
+15.3 useRealtimeServiceRequests
+-------------------------------
+- Meme principe sur service_requests : chargement initial par
+  fetchServiceRequestsAction, puis INSERT/UPDATE/DELETE et refetch de la
+  liste ouverte.
+- Les demandes traitees quittent le panneau ; un compteur et un signal
+  sonore previennent le serveur.
+
+15.4 Cote client
+----------------
+Le navigateur s'abonne directement a menu_items via @supabase/ssr browser
+client et la cle publishable (RLS lecture publique). Un plat passe en rupture
+est retire du panier et grise/non commandable sans rechargement.
+
+
+================================================================================
+16. PAIEMENTS, ADDITIONS ET FIDELITE
+================================================================================
+
+16.1 Sessions de table
+----------------------
+Une visite = une session (table_sessions) : une seule session ouverte par
+table. Les commandes creees (client ou staff) sont rattachees a la session
+ouverte (creee a la demande). La cloture (close_table_session) renseigne
+closed_at ; une nouvelle commande rouvre alors une nouvelle session.
+
+16.2 Addition
+-------------
+- Cote client : customer_bill(token) (via /api/table/bill) et partage
+  bill_split_by_token (via /api/table/bill/split).
+- Cote serveur : staff_table_bill, bill_split_by_session,
+  record_table_payment, close_table_session (via billing-actions).
+- Modes de partage : equal (parts egales, param parts), person (par
+  commande/personne), item (par article). Les montants sont repartis en
+  millimes pour eviter les erreurs d'arrondi.
+- Moyens de paiement : cash, card (et online pour le fournisseur
+  en ligne). Un paiement en especes/carte enregistre est directement "paid" ;
+  un paiement en ligne est d'abord "pending" puis mis a jour par le webhook.
+
+16.3 Fournisseur de paiement
+----------------------------
+- Interface PaymentProvider (lib/payments/provider.ts) : createIntent et
+  verifyWebhook.
+- Seul un fournisseur "fake" local est implemente (lib/payments/fake.ts) :
+  aucun appel reseau, providerRef = "fake_<sessionId>", verification
+  HMAC-SHA256 avec PAYMENT_WEBHOOK_SECRET et fenetre de 300 s.
+- Activation : PAYMENT_PROVIDER=fake et PAYMENT_WEBHOOK_SECRET (>= 32
+  caracteres). Sinon le webhook repond 500 (aucun paiement en ligne).
+- Un vrai fournisseur (Konnect, Flouci...) est prevu derriere la meme
+  interface apres verification de ses conditions (signature, frais, KYC,
+  reessais). Aucune cle n'est codee en dur.
+
+16.4 Fidelite
+-------------
+- Optionnelle, explicitement activee par le client (case a cocher apres la
+  commande) et seulement si LOYALTY_HASH_PEPPER (>= 32 caracteres) est
+  defini cote serveur ; sinon getMenuByToken renvoie loyalty.enabled = false.
+- Le telephone est normalise puis hache (HMAC avec le pepper) cote serveur
+  avant tout appel RPC. La base ne voit jamais le numero en clair.
+- loyalty_earn : un tampon par commande. Seuil de recompense :
+  restaurants.loyalty_reward_threshold (defaut 8, reglable 1-30).
+- loyalty_redeem : le serveur remet une recompense (consomme un palier).
+- loyalty_export / loyalty_delete : droit d'acces et droit a l'effacement
+  via /admin/reglages (et /confidentialite pour l'information).
+- purge_stale_data : purge les donnees au-dela de restaurants.retention_days
+  (defaut 90).
+
+
+================================================================================
+17. GESTION DES ERREURS ET TRADUCTIONS (fr / ar / en)
+================================================================================
+
+17.1 AppError
+-------------
+lib/errors/app-error.ts : classe AppError avec :
+- code (ex. INVALID_INPUT, ORDER_NOT_FOUND, FORBIDDEN...)
+- status HTTP
+- messages { fr, ar, en }
+- internalMessage et cause (jamais envoyes au client)
+- retryAfterSeconds optionnel (en-tete Retry-After)
+Le catalogue lib/errors/catalog.ts associe chaque code a un statut et trois
+messages. Les erreurs inattendues deviennent INTERNAL_ERROR (500).
+
+17.2 Mapping des erreurs SQL
+----------------------------
+lib/errors/map-supabase.ts traduit les exceptions P0001 des fonctions SQL
+(message texte comme 'invalid_table', 'rate_limited') en AppError :
+- mapCreateOrderError : invalid_table, invalid_name, invalid_note,
+  invalid_items, invalid_quantity, item_unavailable (409), rate_limited
+  (429), table_inactive (409), ...
+- mapOrderActionError : not_staff (403), order_not_found (404),
+  order_not_cancellable (409), order_not_editable (409), invalid_reason,
+  invalid_table, invalid_payment_method, table_inactive, session_not_found,
+  payment_exceeds_balance, etc.
+- mapSubmitOrderRatingError : order_not_found, order_not_served,
+  already_rated, invalid_rating, invalid_comment.
+- mapServiceRequestError / mapHandleServiceRequestError : invalid_table,
+  invalid_service_type, invalid_payment_method, service_rate_limited (429),
+  not_staff, service_request_not_found.
+Le message SQL brut n'est jamais renvoye au client.
+
+17.3 Formats
+------------
+- Routes API : { error: { code, message, messages: { fr, ar, en } } } ;
+  langue du message = Accept-Language (fr par defaut).
+- Server Actions : ActionResult { ok: true, data } ou { ok: false, code,
+  message } (message en francais, car les espaces staff/admin sont en FR).
+- Journalisation : logServerError / logServerWarning ecrivent une ligne JSON
+  { level, scope, time, code, message, ...meta } sur console.error/warn.
+
+17.4 Langues
+------------
+- Ecran client et page de confidentialite : fr, ar (RTL), en. Chaines dans
+  lib/i18n/client.ts ; noms des categories, plats et tags stockes dans les
+  trois langues (name_fr/name_ar/name_en, name_ar/name_en pour les tags).
+- Descriptions de plats : seul description_fr existe dans le schema ; elle
+  est affichee dans les trois langues.
+- Langue memorisee par cookie tawla_lang ; ?lang= prioritaire.
+- Cles ajoutees en v1.1.0 (fr/ar/en) : searchPlaceholder, searchLabel,
+  clearSearch, categoriesTitle, allCategories, dietsTitle, viewDish,
+  close, addToCart. cancelledByYou est neutre dans les 3 langues.
+- Espaces staff et admin : en francais uniquement (outil interne).
+
+
+================================================================================
+18. VARIABLES D'ENVIRONNEMENT
+================================================================================
+
+18.1 Obligatoires pour le client
+--------------------------------
+NEXT_PUBLIC_SUPABASE_URL
+  URL du projet Supabase. Ex. https://xxxx.supabase.co (navigateur + serveur).
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  Cle publishable (sb_publishable_...) ou ancienne cle anon. Sure cote
+  navigateur : la RLS s'applique toujours.
+SITE_URL
+  Origine publique (sans slash final) utilisee pour construire les URLs des
+  QR codes (SITE_URL + /t/<token>). SANS prefixe NEXT_PUBLIC_ : reste cote
+  serveur (route QR uniquement).
+
+18.2 Serveur uniquement / optionnelles
+--------------------------------------
+SUPABASE_SECRET_KEY
+  Cle secrete Supabase (sb_secret_... ou ancienne service_role). Contourne
+  les RLS. Utilisee uniquement par /admin/personnel (creation/suppression
+  de comptes Auth) et par le webhook paiement. Sans elle, la page personnel
+  affiche un avertissement et le reste fonctionne.
+SUPABASE_ACCESS_TOKEN
+  Jeton de la CLI Supabase pour generer les types sans login interactif (CI).
+  Necessite un projet lie (supabase/.temp/project-ref).
+LOYALTY_HASH_PEPPER
+  Secret >= 32 caracteres pour hacher les telephones (fidelite). Sans lui,
+  la fidelite est desactivee (l'option est masquee cote client).
+PAYMENT_PROVIDER
+  "fake" pour activer le fournisseur de paiement factice ; sinon desactive.
+PAYMENT_WEBHOOK_SECRET
+  Secret >= 32 caracteres pour verifier la signature HMAC du webhook.
+
+Regle : jamais de prefixe NEXT_PUBLIC_ sur une cle secrete, et ne jamais
+importer lib/supabase/service.ts dans un composant client.
+.env.local et .env sont ignores par Git ; .env.example est versionne.
+
+
+================================================================================
+19. TESTS AUTOMATISES
+================================================================================
+
+Commande : npm test (Vitest, environnement node, alias @).
+Les tests sont dans tests/ et ne touchent pas a une vraie base : les clients
+Supabase sont simules (mocks) et les fonctions pures sont testees directement.
+
+Fichiers (26) et objets testes :
+- tests/auth/permissions.test.ts : espace par role, confinement des chemins,
+  transitions par role, plats prets et appels reserves au bon role.
+- tests/loyalty/phone.test.ts : normalisation et hachage du telephone.
+- tests/menu/dietary.test.ts : deduplication des tags, filtrage par
+  allergenes, suppression des categories vides.
+- tests/menu/menu-filters.test.ts : dietOptions, filtrage par allergene,
+  par regime (tous les regimes requis), recherche nom + description,
+  combinaison des filtres, suppression des categories vides.
+- tests/i18n/client.test.ts : memes cles dans les 3 langues, chaines non
+  vides, statuts traduits, 3 etapes de guide, repli sur le francais.
+- tests/orders/transitions.test.ts : les 25 paires de statuts, annulation
+  impossible apres served, pas de resurrection.
+- tests/payments/webhook.test.ts : signature HMAC, tolerance de temps,
+  montant, idempotence, etat pending -> paid/failed.
+- tests/services/admin-menu.test.ts : carte editable si dietary_tags manque
+  (PGRST205), pas d'ecriture de tags si aucun tag.
+- tests/services/billing.test.ts : parsing des additions, partages,
+  paiements, RPC argumentees.
+- tests/services/create-order-errors.test.ts : chaque erreur create_order
+  mappee vers le bon code HTTP et les 3 langues, aucune fuite SQL, seuls
+  menu_item_id + quantity (+ shared) partent vers Postgres.
+- tests/services/order-actions.test.ts : arguments RPC exacts
+  (cancel_my_order, create_order_staff, staff_cancel_order...), mapping
+  d'erreurs, parsing de table_orders, repli ETA 12 min, surcharge 3
+  arguments de request_service seulement avec paiement.
+- tests/services/rating.test.ts : mapping order_not_found / order_not_served
+  / already_rated / invalid_rating / invalid_comment, arguments RPC exacts.
+- tests/services/service-requests.test.ts : mapping invalid_table /
+  invalid_service_type / service_rate_limited (429 + Retry-After), lecture
+  des demandes avec numero de table, rejet des types inconnus, arguments RPC.
+- tests/services/settings.test.ts : valeurs par defaut, colonnes absentes
+  (repli 8/15), colonnes nulles.
+- tests/services/staff-tools.test.ts : arguments RPC de la rupture et de la
+  table active, mapping not_staff, invalid_item, invalid_table.
+- tests/services/tables.test.ts : lecture des tables avant la migration
+  Phase D (active absent -> true) et valeur stockee conservee.
+- tests/services/upload.test.ts : rejet MIME, > 2 Mo, faux .jpg (magic
+  bytes), en-tete illisible, fichier vide.
+- tests/services/upload-processing.test.ts : traitement Sharp reel (trois
+  WebP 320/640/1280 sans agrandissement + placeholder flou) et nettoyage
+  des tailles deja ecrites en cas d'echec.
+- tests/validators/order.test.ts : prenom nettoye/limite, jeton, 30 lignes
+  max, quantites 0/21/1,5, note 201, rejet des prix, panier vide.
+- tests/validators/rating.test.ts : notes 1-5, rejet 0/6/4,5/"5",
+  commentaire nettoye, > 300, cles inconnues.
+- tests/validators/service-request.test.ts : types autorises, jeton, rejet
+  table_id/status et cles inconnues, identifiant de demande.
+- tests/validators/staff.test.ts : email normalise, mot de passe >= 8, role
+  connu, UUID obligatoire.
+- tests/validators/phase-a.test.ts : option partage, rejet prix/total
+  injectes, annulation client, motif d'annulation, commande serveur, edition,
+  paiement reserve a l'addition.
+- tests/validators/menu.test.ts : tag_ids par defaut, limite 20, rejet d'un
+  tag non-UUID et de cles injectees.
+- tests/validators/settings.test.ts : seuils 8/15 par defaut, rouge >= orange,
+  bornes, cles inconnues.
+- tests/validators/billing.test.ts : validation des paiements, partages,
+  addition client.
+
+Apres l'audit (v1.1.0) : 204 tests, 26 fichiers, tous verts, et tsc --noEmit
+sans erreur ; npm run build reussi (toutes les routes compilees).
+(Verifier avec npm test, npm run lint et npm run build apres toute
+modification. Non executes : Playwright et tests contre Supabase reel.)
+
+
+================================================================================
+20. LIMITES CONNUES ET EVOLUTIONS POSSIBLES
+================================================================================
+
+20.1 Limites assumees
+---------------------
+1. Mono-restaurant : premiere ligne de restaurants ; pas de staff.restaurant_id.
+2. Descriptions : seule description_fr existe (affichee dans les 3 langues).
+3. Statut "disponible" unique : available = false sert a la fois pour la
+   rupture et le masquage. Une colonne available + une colonne "hidden"
+   seraient plus fines.
+4. orders.status est text dans les types generes, valide par une union
+   applicative (OrderStatus) et Zod ; si un enum Postgres est utilise, adapter
+   le type genere.
+5. order_items.name est un snapshot de name_fr ecrit par la fonction SQL
+   (le nom affiche dans le suivi ne suit pas la langue du client).
+6. Limitation de debit en memoire : par instance ; seule la limite SQL
+   (commandes, demandes) est partagee.
+7. Paiement en ligne : fournisseur factice seulement.
+8. Espaces staff/admin en francais uniquement.
+9. Les types database.ts ont ete completes a la main pour certaines tables
+   et RPC ; relancer npm run db:types apres migration.
+10. Turbopack instable sur disque NTFS (voir section 6.1) : utiliser
+    --webpack ou deplacer le projet.
+11. Le message "Invalid Refresh Token" dans les logs est benin (vieux cookie
+    navigateur), mais bruyant.
+12. Refonte UI partielle : la nouvelle palette et les classes .tawla-*
+    s'appliquent partout, mais seuls l'accueil, la connexion, le menu client,
+    le tableau cuisine, le tableau de bord admin et l'en-tete admin ont ete
+    retravailles en detail. Les autres ecrans staff/admin restent a recabler.
+13. Verification visuelle navigateur (responsive 375/390/430 px, tablette,
+    ordinateur) et tests Playwright non realises dans cette passe.
+
+20.2 Ameliorations production recommandees
+------------------------------------------
+- Sauvegardes : backups quotidiens + PITR (plan payant), tester une
+  restauration, sauvegarder aussi le bucket menu-images.
+- Surveillance : Sentry (serveur + client), alertes sur 5xx, logs Supabase,
+  uptime check sur /api/orders et /staff/login, alerte sur pics 429.
+- Rate limiting partage : Upstash Redis ou Postgres pour le polling et les
+  routes publiques (plusieurs instances).
+- Plan payant Supabase : Realtime, stockage, bande passante, connexions.
+- Images : job de nettoyage des fichiers orphelins, servir des variantes
+  optimisees, verifier la suppression des anciennes images.
+- Donnees : index sur orders(created_at) et orders(status) si besoin,
+  purge/archivage des commandes anciennes, journal d'audit complet.
+- Observabilite metier : metriques temps de service, export comptable
+  quotidien.
+- Securite : rotation des cles, CSP avec nonce (retirer 'unsafe-inline'),
+  WAF/CDN, test de charge, revue RLS reguliere, projets staging/production
+  separes.
+- Produit : PWA/offline du panier, descriptions AR/EN, supplements et
+  niveaux d'epice, multi-restaurants, notifications push, page serveur
+  dediee, vrai fournisseur de paiement.
+- Qualite : tests d'integration Supabase (RLS + RPC) en CI, tests
+  Playwright sur le parcours client, migrations versionnees et revue
+  obligatoire.
+
+================================================================================
+21. MODIFICATIONS DE L'AUDIT ET DE LA REFONTE UI (v1.1.0)
+================================================================================
+Resume des changements par rapport a la version 1.0.0 de ce document.
+Aucune migration SQL n'a ete ajoutee ou modifiee ; aucune fonctionnalite
+n'a ete supprimee ; la stack est inchangee.
+
+21.1 Design (UI/UX)
+-------------------
+- app/globals.css : nouveau systeme de design (palette terracotta #c15f3c,
+  creme, anthracite ; classes .tawla-card, .tawla-btn, .tawla-btn-primary,
+  .tawla-btn-secondary, .tawla-input, .tawla-chip, .tawla-eyebrow ; focus
+  clavier visible ; animations fade-up/fade-in/pulse-soft ; respect de
+  prefers-reduced-motion ; styles d'impression conserves).
+- Les variables --color-brand-* sont surchargees dans @theme : les classes
+  bg-brand-* / text-brand-* existantes rendent desormais en terracotta.
+- app/layout.tsx : fond creme, texte anthracite, themeColor terracotta.
+- Refonte detaillee : accueil, connexion, menu client, tableau cuisine,
+  tableau de bord admin, en-tete et navigation admin.
+
+21.2 Fonctionnalites et corrections
+-----------------------------------
+- Connexion : LoginForm client (validation, afficher/masquer mot de passe,
+  chargement, erreurs en place via loginFormAction).
+- Menu client : recherche, puces de categories, filtres de regimes,
+  fiche plat en modale accessible (Echap, quantite).
+- Annulation : message neutre dans les 3 langues.
+- Cuisine : tri prioritaire (plus ancienne d'abord), badge "En retard",
+  historique du jour des commandes servies.
+- Admin : panier moyen, note moyenne reelle, graphique en barres des plats
+  les plus vendus du jour, liens rapides, navigation responsive avec page
+  active.
+
+21.3 Tests
+----------
+- Ajoutes : tests/menu/menu-filters.test.ts (10 tests) et
+  tests/i18n/client.test.ts (6 tests).
+- npm run lint : reussi ; npm test : 26 fichiers, 204 tests verts ;
+  npm run build : reussi.
+
+21.4 Documents de suivi
+-----------------------
+- AUDIT_REPORT.md : constats de l'audit, priorites, statut.
+- FINAL_REPORT.md : corrections, fichiers modifies/crees, tests executes,
+  points restant a verifier.
+
+
+================================================================================
+ FIN DE LA DOCUMENTATION
+ Les fichiers de reference restent : README.md, AUDIT_REPORT.md,
+ FINAL_REPORT.md, migrations SQL dans supabase/migrations/, maquettes
+ dans docs/design/.
+================================================================================

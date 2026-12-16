@@ -3,6 +3,92 @@
 Application Next.js 16 (App Router) + Supabase pour la commande à table par QR code.
 L'application de production occupe la racine du dépôt ; les maquettes HTML sont archivées dans `docs/design/`.
 
+## Aperçu
+
+**Tawla** remplace le menu papier et la prise de commande au comptoir par un parcours sur le
+téléphone du client : il scanne le QR code posé sur sa table, parcourt la carte dans sa langue,
+compose sa commande et suit son avancement en direct. De l'autre côté, la cuisine et la salle
+reçoivent les commandes et les appels de table en temps réel ; l'administrateur pilote la carte,
+les tables, les QR codes, les comptes et les statistiques.
+
+Points clés :
+
+- **Aucune application à installer** pour le client : une page web ouverte par le QR code.
+- **Trois langues** (français, arabe RTL, anglais) et un **mode simple** accessible.
+- **Temps réel** : nouvelles commandes, plats prêts, appels de table et ruptures arrivent sans rechargement.
+- **Prix calculés en base** : le navigateur ne peut jamais envoyer de prix ou de total.
+- **Sécurité par rôle** : RLS Supabase + gardes serveur + permissions vérifiées à chaque action.
+
+### Les acteurs
+
+| Acteur | Accès | Ce qu'il fait |
+| --- | --- | --- |
+| **Client** | `/t/<token>` par QR code, sans compte | Consulte le menu, commande, suit sa commande, annule avant préparation, appelle le serveur / l'addition / l'eau, note le service, voit « Ma table » |
+| **Cuisine** | `/staff/cuisine` (`kitchen`) | Reçoit les commandes, lance la préparation, marque les plats puis la commande prêts |
+| **Serveur** | `/staff/serveur` (`waiter`) | Répond aux appels, sert les commandes prêtes, annule avec motif, prend une commande à table, signale une rupture, ouvre/ferme une table, encaisse |
+| **Administrateur** | `/admin` (`admin`) | Gère le menu, les photos, les allergènes, les tables et QR codes, les comptes du personnel, les avis, les annulations et les réglages ; accès aux deux espaces staff |
+
+Le rôle est toujours lu dans la table `staff` côté serveur ; les métadonnées du JWT ne servent
+jamais à l'autorisation. Le détail exhaustif des droits se trouve dans
+[`ACTEURS_ET_FONCTIONNALITES.txt`](ACTEURS_ET_FONCTIONNALITES.txt).
+
+### Le parcours client en 60 secondes
+
+1. **Scan & accueil** — la table est reconnue, le client choisit sa langue et saisit son prénom.
+2. **Menu & ajout** — catégories, recherche, filtres d'allergènes, fiche plat, ajout au panier.
+3. **Panier & envoi** — vérification des lignes, note optionnelle, total, envoi en cuisine.
+4. **Suivi & Ma table** — code court, statut en direct, temps estimé, partage des plats de la table.
+
+## Captures d'écran
+
+Les images ci-dessous sont générées à partir des maquettes de référence de `docs/design/`
+(les photos de plats de ces maquettes ne sont plus accessibles et sont remplacées par un
+placeholder neutre ; dans l'application, ce sont les vraies photos du menu).
+
+### Côté client
+
+| Accueil table | Menu (FR) | Menu (AR, RTL) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01-accueil-table.png" width="250" alt="Accueil table"> | <img src="docs/screenshots/02-menu-client-fr.png" width="250" alt="Menu client en français"> | <img src="docs/screenshots/03-menu-client-ar.png" width="250" alt="Menu client en arabe RTL"> |
+| Table reconnue, langue et prénom | Catégories, plats, panier | Même écran en arabe, sens RTL |
+
+| Détail du plat | Panier & remarque | Confirmation & suivi |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/04-detail-plat.png" width="250" alt="Détail d'un plat"> | <img src="docs/screenshots/05-panier.png" width="250" alt="Panier et remarque"> | <img src="docs/screenshots/06-confirmation-suivi.png" width="250" alt="Confirmation et suivi de commande"> |
+| Épice, suppléments, note cuisine | Quantités, note, total | Code court, statut, estimation |
+
+| Ma table | États spéciaux |
+| :---: | :---: |
+| <img src="docs/screenshots/07-ma-table.png" width="250" alt="Vue Ma table"> | <img src="docs/screenshots/08-etats-speciaux.png" width="250" alt="États spéciaux côté client"> |
+| Commandes partagées et totaux | Rupture, hors connexion, QR invalide, cuisine fermée |
+
+### Côté personnel
+
+| Cuisine — tableau des commandes | Cuisine — historique & détail |
+| :---: | :---: |
+| <img src="docs/screenshots/12-cuisine-kds.png" alt="Tableau de bord cuisine"> | <img src="docs/screenshots/13-cuisine-detail.png" alt="Historique et détail d'une commande"> |
+| Colonnes Nouveau / En préparation / Prêt, minuteurs colorés | Commande servie, articles et réimpression du ticket |
+
+### Côté administrateur
+
+<img src="docs/screenshots/09-admin-dashboard.png" alt="Tableau de bord administrateur">
+
+*Tableau de bord : ventes du jour, top plats, temps moyen de préparation, annulations.*
+
+<img src="docs/screenshots/10-admin-menu.png" alt="Gestion du menu">
+
+*Gestion du menu : réordonnancement, disponibilité, prix, actions par plat.*
+
+<img src="docs/screenshots/11-admin-qr.png" alt="Générateur de QR codes et chevalet A6">
+
+*Générateur de QR codes avec aperçu du chevalet A6 imprimable.*
+
+### Le parcours en un écran
+
+<img src="docs/screenshots/14-schema-flux.png" alt="Schéma du flux client en moins de 60 secondes">
+
+*Scan → Menu → Panier → Suivi, avec les branches rupture, hors connexion, erreur d'envoi et QR invalide.*
+
 ## 1. Arborescence
 
 ```

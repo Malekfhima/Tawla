@@ -9,6 +9,7 @@ import {
   updateOrderItemReadyAction,
   updateOrderStatusAction,
 } from "@/app/staff/actions";
+import type { FloorTableView } from "@/lib/services/floor";
 import type {
   ActiveOrderView,
   OrderLineView,
@@ -60,6 +61,7 @@ interface KitchenBoardProps {
   role: StaffRole;
   waitWarnMinutes?: number;
   waitLateMinutes?: number;
+  todayFloor?: FloorTableView[];
 }
 
 export function KitchenBoard({
@@ -67,6 +69,7 @@ export function KitchenBoard({
   role,
   waitWarnMinutes = 8,
   waitLateMinutes = 15,
+  todayFloor = [],
 }: KitchenBoardProps) {
   const { orders, connectionState, refresh } = useRealtimeOrders(initialOrders);
   const [now, setNow] = useState(() => Date.now());
@@ -80,8 +83,19 @@ export function KitchenBoard({
     return () => clearInterval(timer);
   }, []);
 
-  const groups = groupOrdersByTable(orders);
+  // Oldest orders first so the kitchen always sees the most urgent ticket on top.
+  const sortedOrders = [...orders].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
+  const groups = groupOrdersByTable(sortedOrders);
   const activeCount = orders.length;
+  const servedToday = todayFloor
+    .flatMap((table) =>
+      table.orders
+        .filter((order) => order.status === "served")
+        .map((order) => ({ ...order, tableNumber: table.tableNumber })),
+    )
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   const mayTickItems = canMarkItemsReady(role);
   // Cancelling is a floor action with a mandatory reason (see ServiceBoard).
 
@@ -185,7 +199,7 @@ export function KitchenBoard({
           {groups.map((group) => (
             <section
               key={group.tableId}
-              className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm"
+              className="tawla-card p-4 animate-fade-up"
             >
               <header className="flex items-baseline justify-between border-b border-stone-100 pb-2">
                 <h2 className="text-xl font-bold">Table {group.tableNumber}</h2>
@@ -203,8 +217,8 @@ export function KitchenBoard({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <p className="font-semibold">{order.personName}</p>
-                        <div className="flex items-center gap-2 text-[11px] text-stone-500">
-                          <span className="rounded bg-white px-1.5 py-0.5 font-semibold">
+                        <div className="flex items-center gap-2 text-[11px] text-ink-soft">
+                          <span className="rounded-md bg-white px-1.5 py-0.5 font-semibold">
                             {STATUS_LABEL[order.status]}
                           </span>
                           <span
@@ -216,6 +230,12 @@ export function KitchenBoard({
                           >
                             {waitingLabel(order.createdAt, now)}
                           </span>
+                          {waitMinutes(order.createdAt, now) >= waitLateMinutes &&
+                            order.status !== "ready" && (
+                              <span className="tawla-chip bg-red-100 text-red-800 animate-pulse-soft">
+                                En retard
+                              </span>
+                            )}
                         </div>
                       </div>
 
@@ -264,9 +284,9 @@ export function KitchenBoard({
                             type="button"
                             onClick={() => changeStatus(order, next)}
                             disabled={isPending || pendingId === order.id}
-                            className="min-h-11 flex-1 rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+                            className="tawla-btn tawla-btn-primary min-h-12 flex-1 px-4 text-sm"
                           >
-                            {NEXT_LABEL[order.status]}
+                            {pendingId === order.id ? "Traitement…" : NEXT_LABEL[order.status]}
                           </button>
                         )}
                       </div>
@@ -277,6 +297,30 @@ export function KitchenBoard({
             </section>
           ))}
         </div>
+      )}
+
+      {servedToday.length > 0 && (
+        <details className="tawla-card mt-6 p-4">
+          <summary className="cursor-pointer text-sm font-bold">
+            Historique du jour · {servedToday.length} commande
+            {servedToday.length > 1 ? "s" : ""} servie{servedToday.length > 1 ? "s" : ""}
+          </summary>
+          <ul className="mt-3 divide-y divide-cream-200 text-sm">
+            {servedToday.slice(0, 30).map((order) => (
+              <li key={order.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                <span className="font-semibold">
+                  Table {order.tableNumber} · {order.personName}
+                  <span className="ms-2 text-xs font-normal text-ink-soft">
+                    {order.items.map((item) => `${item.quantity}× ${item.name}`).join(", ")}
+                  </span>
+                </span>
+                <span className="text-xs text-emerald-700">
+                  Servie · {new Date(order.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

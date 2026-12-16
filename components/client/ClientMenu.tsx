@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type {
-  Language,
   LoyaltyEarnResult,
+  MenuItemView,
   MenuView,
   OrderStatus,
   OrderTrackingView,
 } from "@/types/app";
 import { getClientCopy } from "@/lib/i18n/client";
-import { allergenOptions, filterCategoriesByAllergens } from "@/lib/menu/dietary";
+import { dietOptions, filterMenuCategories } from "@/lib/menu/dietary";
 import { createClient } from "@/lib/supabase/client";
 import { DishImage } from "@/components/client/DishImage";
 import { OrderRating } from "@/components/client/OrderRating";
@@ -75,6 +75,9 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const [simple, setSimple] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [selectedAllergens, setSelectedAllergens] = useState<Set<string>>(() => new Set());
+  const [selectedDiets, setSelectedDiets] = useState<Set<string>>(() => new Set());
+  const [search, setSearch] = useState("");
+  const [selectedDish, setSelectedDish] = useState<MenuItemView | null>(null);
   const [helpStatus, setHelpStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [unavailableIds, setUnavailableIds] = useState<Set<string>>(() => new Set());
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -93,6 +96,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const [readyAnnounced, setReadyAnnounced] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const restoredRef = useRef(false);
+  const dishDialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -190,16 +194,47 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     }
   }, [cart, shared, person, note, step, token]);
 
+  // Close the dish sheet with Escape and lock background scroll while open.
+  useEffect(() => {
+    if (!selectedDish) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setSelectedDish(null);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    dishDialogRef.current?.focus();
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selectedDish]);
+
   const flatItems = useMemo(
     () => menu.categories.flatMap((category) => category.items),
     [menu.categories],
   );
 
-  const allergens = useMemo(() => allergenOptions(menu.categories), [menu.categories]);
+  const allergens = useMemo(
+    () => {
+      const seen = new Map<string, string>();
+      for (const category of menu.categories) {
+        for (const item of category.items) {
+          for (const tag of item.dietaryTags) {
+            if (tag.kind === "allergen") seen.set(tag.code, tag.name);
+          }
+        }
+      }
+      return [...seen.entries()].map(([code, name]) => ({ code, name }));
+    },
+    [menu.categories],
+  );
+
+  const diets = useMemo(() => dietOptions(menu.categories), [menu.categories]);
 
   const visibleCategories = useMemo(
-    () => filterCategoriesByAllergens(menu.categories, selectedAllergens),
-    [menu.categories, selectedAllergens],
+    () =>
+      filterMenuCategories(menu.categories, {
+        excludedAllergens: selectedAllergens,
+        requiredDiets: selectedDiets,
+        search,
+      }),
+    [menu.categories, selectedAllergens, selectedDiets, search],
   );
 
   const cartLines = useMemo(
@@ -217,6 +252,8 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
 
   const total = cartLines.reduce((sum, line) => sum + line.item.price * line.quantity, 0);
   const itemCount = cartLines.reduce((sum, line) => sum + line.quantity, 0);
+  const hasActiveFilter =
+    search.trim() !== "" || selectedAllergens.size > 0 || selectedDiets.size > 0;
 
   // Poll the public tracking endpoint every 5 s. Only the unguessable order
   // UUID is used: no list of other tables is ever reachable.
@@ -417,9 +454,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         return;
       }
 
-      setTracking((current) =>
-        current ? { ...current, status: "cancelled" } : current,
-      );
+      setTracking((current) => (current ? { ...current, status: "cancelled" } : current));
       setReadyAnnounced(false);
     } catch {
       setError(copy.genericError);
@@ -473,34 +508,40 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const status = tracking?.status ?? (orderId ? "new" : null);
   const currentIndex = status ? STATUS_ORDER.indexOf(status) : -1;
   const orderCode = tracking?.code ?? (orderId ? orderId.slice(0, 8) : "");
+  const currency = menu.restaurant.currency;
+
+  const selectedDishQuantity = selectedDish ? (cart[selectedDish.id] ?? 0) : 0;
+  const selectedDishUnavailable = selectedDish ? unavailableIds.has(selectedDish.id) : false;
 
   return (
     <main
       dir={lang === "ar" ? "rtl" : "ltr"}
-      className={`mx-auto min-h-dvh w-full max-w-2xl px-4 pb-32 pt-6 ${
+      className={`mx-auto min-h-dvh w-full max-w-2xl px-4 pb-36 pt-5 text-start sm:px-6 ${
         simple ? "simple-mode text-lg" : ""
       }`}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-brand-600">
-            {menu.restaurant.name}
-          </p>
-          <h1 className="text-2xl font-bold">
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-cream-200 pb-4">
+        <div className="min-w-0">
+          <p className="tawla-eyebrow">{menu.restaurant.name}</p>
+          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight">
+            <span className="inline-flex h-9 min-w-9 items-center justify-center rounded-xl bg-brand-700 px-2 text-base text-white">
+              {menu.table.number}
+            </span>
             {copy.table} {menu.table.number}
           </h1>
         </div>
-        <nav aria-label="Language" className="flex gap-1 rounded-lg bg-stone-200 p-1">
+        <nav aria-label="Language" className="flex gap-1 rounded-xl bg-cream-100 p-1">
           {(["fr", "ar", "en"] as const).map((code) => (
             <Link
               key={code}
               href={`/t/${token}?lang=${code}`}
+              aria-current={code === lang ? "true" : undefined}
               onClick={() => {
                 // C2: remember the choice for the next scan on this device.
                 document.cookie = `tawla_lang=${code}; path=/; max-age=31536000; samesite=lax`;
               }}
-              className={`rounded-md px-3 py-1 text-xs font-semibold uppercase ${
-                code === lang ? "bg-white shadow-sm" : "text-stone-600"
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase transition ${
+                code === lang ? "bg-white text-brand-800 shadow-sm" : "text-ink-soft hover:bg-white/60"
               }`}
             >
               {code}
@@ -514,10 +555,10 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           type="button"
           onClick={toggleSimple}
           aria-pressed={simple}
-          className={`min-h-11 rounded-lg border px-3 text-sm font-semibold ${
+          className={`tawla-btn min-h-10 px-3 text-xs ${
             simple
-              ? "border-brand-700 bg-brand-50 text-brand-900"
-              : "border-stone-300 text-stone-700 hover:bg-stone-100"
+              ? "border border-brand-700 bg-brand-50 text-brand-900"
+              : "tawla-btn-secondary min-h-10 px-3 text-xs"
           }`}
         >
           {simple ? copy.simpleOn : copy.simpleMode}
@@ -526,20 +567,20 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           type="button"
           onClick={() => void callWaiter()}
           disabled={helpStatus === "sending" || helpStatus === "sent"}
-          className="min-h-11 rounded-lg border border-emerald-600 bg-emerald-50 px-3 text-sm font-semibold text-emerald-900 disabled:opacity-70"
+          className="tawla-btn min-h-10 border border-emerald-600 bg-emerald-50 px-3 text-xs text-emerald-900 disabled:opacity-70"
         >
           {helpStatus === "sent" ? copy.helpSent : `🔔 ${copy.help}`}
         </button>
         <a
           href={`/t/${token}/menu-papier?lang=${lang}`}
-          className="min-h-11 rounded-lg border border-stone-300 px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-100"
+          className="tawla-btn tawla-btn-secondary min-h-10 px-3 text-xs"
         >
           {copy.paperMenu}
         </a>
       </div>
 
       {helpStatus === "error" && (
-        <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+        <p role="alert" className="mt-2 rounded-xl bg-amber-50 p-2 text-xs text-amber-900">
           {copy.helpError}
         </p>
       )}
@@ -548,16 +589,27 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
       <TableBill token={token} language={lang} />
 
       {orderCode && step === "tracking" ? (
-        <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-widest text-stone-500">
-            {copy.orderLabel} {orderCode}
-          </p>
-          <h2 className="mt-1 text-2xl font-bold text-emerald-700">
+        <section className="tawla-card mt-6 p-5 animate-fade-up">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="tawla-eyebrow">
+              {copy.orderLabel} {orderCode}
+            </p>
+            {status === "ready" && (
+              <span className="tawla-chip bg-emerald-100 text-emerald-800">
+                ✓ {copy.dishReady}
+              </span>
+            )}
+          </div>
+          <h2
+            className={`mt-1 text-2xl font-bold ${
+              status === "cancelled" ? "text-ink-soft" : "text-emerald-700"
+            }`}
+          >
             {status === "cancelled" ? copy.status.cancelled : copy.orderSent}
           </h2>
 
           {status && status !== "cancelled" && (
-            <p role="status" aria-live="polite" className="mt-4 text-lg font-semibold">
+            <p role="status" aria-live="polite" className="mt-3 text-lg font-semibold">
               {copy.status[status]}
             </p>
           )}
@@ -573,55 +625,60 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           )}
 
           {status !== "cancelled" && (
-            <p className="mt-1 text-sm text-stone-600">
+            <p className="mt-1 text-sm text-ink-soft">
               {copy.eta(tracking?.etaMinutes ?? 12)}
             </p>
           )}
 
-          <ol className="mt-5 space-y-3">
-            {STATUS_ORDER.map((stepName, index) => {
-              const done = currentIndex >= index;
-              return (
-                <li key={stepName} className="flex items-center gap-3 text-sm">
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-7 w-7 items-center justify-center rounded-full border font-bold ${
-                      done
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-stone-300 text-stone-400"
-                    }`}
-                  >
-                    {index + 1}
-                  </span>
-                  <span className={done ? "font-semibold" : "text-stone-500"}>
-                    {copy.status[stepName]}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
+          {status !== "cancelled" && (
+            <ol className="mt-5 grid grid-cols-4 gap-2">
+              {STATUS_ORDER.map((stepName, index) => {
+                const done = currentIndex >= index;
+                const current = currentIndex === index;
+                return (
+                  <li key={stepName} className="flex flex-col items-center gap-1.5 text-center">
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-9 w-9 items-center justify-center rounded-full border-2 text-sm font-bold transition ${
+                        done
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-cream-200 bg-white text-ink-soft"
+                      } ${current ? "ring-4 ring-emerald-100" : ""}`}
+                    >
+                      {done ? "✓" : index + 1}
+                    </span>
+                    <span
+                      className={`text-[11px] leading-tight ${
+                        done ? "font-semibold text-ink" : "text-ink-soft"
+                      }`}
+                    >
+                      {copy.status[stepName]}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
 
           {tracking && tracking.items.length > 0 && status !== "cancelled" && (
-            <div className="mt-6 rounded-xl border border-stone-200 p-3">
-              <p className="text-xs font-semibold uppercase tracking-widest text-stone-500">
-                {copy.dishes}
-              </p>
-              <ul className="mt-2 divide-y divide-stone-100 text-sm">
+            <div className="mt-5 rounded-xl border border-cream-200 bg-cream-50 p-3">
+              <p className="tawla-eyebrow">{copy.dishes}</p>
+              <ul className="mt-2 divide-y divide-cream-200 text-sm">
                 {tracking.items.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2 py-2">
-                    <span className={item.ready ? "text-stone-400 line-through" : ""}>
+                    <span className={item.ready ? "text-ink-soft line-through" : "font-medium"}>
                       {item.quantity} × {item.name}
                       {item.shared && (
-                        <span className="ms-2 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-800">
+                        <span className="tawla-chip ms-2 bg-brand-50 text-brand-800">
                           {copy.sharedDish}
                         </span>
                       )}
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      className={`tawla-chip ${
                         item.ready
                           ? "bg-emerald-100 text-emerald-800"
-                          : "bg-stone-100 text-stone-500"
+                          : "bg-cream-200 text-ink-soft"
                       }`}
                     >
                       {item.ready ? `✓ ${copy.dishReady}` : copy.dishPending}
@@ -633,21 +690,24 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           )}
 
           {tracking && (
-            <div className="mt-4 flex items-center justify-between border-t border-stone-200 pt-3 text-base font-bold">
+            <div className="mt-4 flex items-center justify-between border-t border-cream-200 pt-3 text-base font-bold">
               <span>{copy.total}</span>
-              <span>{formatPrice(tracking.total, menu.restaurant.currency)}</span>
+              <span>{formatPrice(tracking.total, currency)}</span>
             </div>
           )}
 
           {loyaltyResult && (
-            <p role="status" className="mt-3 rounded-lg bg-brand-50 p-2 text-xs font-semibold text-brand-900">
+            <p
+              role="status"
+              className="mt-3 rounded-xl bg-brand-50 p-2 text-xs font-semibold text-brand-900"
+            >
               {copy.loyaltyStamps(loyaltyResult.stamps, loyaltyResult.threshold)}
               {loyaltyResult.rewardsAvailable > 0 && " 🎁"}
             </p>
           )}
 
           {status === "cancelled" && (
-            <p className="mt-4 rounded-lg bg-stone-100 p-3 text-sm text-stone-700">
+            <p className="mt-4 rounded-xl bg-cream-100 p-3 text-sm text-ink-soft">
               {copy.cancelledByYou}
             </p>
           )}
@@ -658,22 +718,22 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                 type="button"
                 onClick={() => void cancelOrder()}
                 disabled={cancelling}
-                className="min-h-11 w-full rounded-lg border border-stone-300 px-4 text-sm font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-60"
+                className="tawla-btn tawla-btn-secondary w-full"
               >
                 {cancelling ? copy.cancelling : copy.cancelOrder}
               </button>
-              <p className="mt-1 text-center text-[11px] text-stone-500">{copy.cancelHint}</p>
+              <p className="mt-1 text-center text-[11px] text-ink-soft">{copy.cancelHint}</p>
             </div>
           )}
 
           {statusError && (
-            <p role="alert" className="mt-4 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+            <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
               {copy.offline}
             </p>
           )}
 
           {error && (
-            <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800">
+            <p role="alert" className="mt-3 rounded-xl bg-red-50 p-2 text-sm text-red-800">
               {error}
             </p>
           )}
@@ -683,33 +743,30 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
           <button
             type="button"
             onClick={resetOrder}
-            className="mt-6 min-h-11 w-full rounded-lg border border-stone-300 px-4 py-3 font-semibold hover:bg-stone-100"
+            className="tawla-btn tawla-btn-secondary mt-6 w-full"
           >
             {copy.backToMenu}
           </button>
         </section>
       ) : step === "review" ? (
-        <form
-          onSubmit={submitOrder}
-          className="mt-6 space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm"
-        >
+        <form onSubmit={submitOrder} className="tawla-card mt-6 space-y-4 p-4 animate-fade-up">
           <div>
             <h2 className="text-xl font-bold">{copy.reviewTitle}</h2>
-            <p className="text-xs text-stone-500">{copy.reviewHint}</p>
+            <p className="text-xs text-ink-soft">{copy.reviewHint}</p>
           </div>
 
-          <ul className="divide-y divide-stone-100 text-sm">
+          <ul className="divide-y divide-cream-200 text-sm">
             {cartLines.map((line) => (
               <li key={line.item.id} className="py-3">
                 <div className="flex items-start justify-between gap-3">
                   <span className="font-semibold">
                     {line.item.name}
-                    <span className="mt-0.5 block text-xs font-normal text-stone-500">
-                      {formatPrice(line.item.price, menu.restaurant.currency)} × {line.quantity}
+                    <span className="mt-0.5 block text-xs font-normal text-ink-soft">
+                      {formatPrice(line.item.price, currency)} × {line.quantity}
                     </span>
                   </span>
                   <span className="font-bold">
-                    {formatPrice(line.item.price * line.quantity, menu.restaurant.currency)}
+                    {formatPrice(line.item.price * line.quantity, currency)}
                   </span>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -718,7 +775,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                       type="button"
                       aria-label={`${copy.remove} ${line.item.name}`}
                       onClick={() => changeQuantity(line.item.id, -1)}
-                      className="h-11 w-11 rounded-full border border-stone-300 text-lg font-bold hover:bg-stone-100"
+                      className="h-11 w-11 rounded-full border border-cream-200 bg-white text-lg font-bold hover:bg-cream-100"
                     >
                       −
                     </button>
@@ -727,7 +784,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                       type="button"
                       aria-label={`${copy.add} ${line.item.name}`}
                       onClick={() => changeQuantity(line.item.id, 1)}
-                      className="h-11 w-11 rounded-full border border-stone-300 text-lg font-bold hover:bg-stone-100"
+                      className="h-11 w-11 rounded-full border border-cream-200 bg-white text-lg font-bold hover:bg-cream-100"
                     >
                       +
                     </button>
@@ -737,7 +794,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                       type="checkbox"
                       checked={shared.has(line.item.id)}
                       onChange={() => toggleShared(line.item.id)}
-                      className="h-5 w-5 rounded border-stone-300"
+                      className="h-5 w-5 rounded border-cream-200 accent-brand-700"
                     />
                     {copy.forTable}
                   </label>
@@ -746,11 +803,11 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             ))}
           </ul>
 
-          <p className="text-xs text-stone-500">{copy.sharedHint}</p>
+          <p className="text-xs text-ink-soft">{copy.sharedHint}</p>
 
-          <div className="flex items-center justify-between border-t border-stone-200 pt-3 text-lg font-bold">
+          <div className="flex items-center justify-between border-t border-cream-200 pt-3 text-lg font-bold">
             <span>{copy.total}</span>
-            <span>{formatPrice(total, menu.restaurant.currency)}</span>
+            <span>{formatPrice(total, currency)}</span>
           </div>
 
           <label className="block text-sm font-semibold">
@@ -761,10 +818,10 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
               maxLength={40}
               autoComplete="given-name"
               placeholder={copy.namePlaceholder}
-              className="mt-1 min-h-11 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal"
+              className="tawla-input mt-1.5"
             />
           </label>
-          <p className="-mt-2 text-[11px] text-stone-500">{copy.privacy}</p>
+          <p className="-mt-2 text-[11px] text-ink-soft">{copy.privacy}</p>
 
           <label className="block text-sm font-semibold">
             {copy.note}
@@ -774,22 +831,20 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
               maxLength={200}
               rows={2}
               placeholder={copy.notePlaceholder}
-              className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal"
+              className="tawla-input mt-1.5"
             />
           </label>
 
           {menu.loyalty.enabled && (
-            <fieldset className="rounded-xl border border-stone-200 p-3">
+            <fieldset className="rounded-xl border border-cream-200 bg-cream-50 p-3">
               <legend className="px-1 text-sm font-semibold">{copy.loyaltyTitle}</legend>
-              <p className="text-xs text-stone-500">
-                {copy.loyaltyReward(menu.loyalty.threshold)}
-              </p>
+              <p className="text-xs text-ink-soft">{copy.loyaltyReward(menu.loyalty.threshold)}</p>
               <label className="mt-2 flex min-h-11 items-center gap-2 text-xs font-semibold">
                 <input
                   type="checkbox"
                   checked={loyaltyOptIn}
                   onChange={(event) => setLoyaltyOptIn(event.target.checked)}
-                  className="h-5 w-5 rounded border-stone-300"
+                  className="h-5 w-5 rounded border-cream-200 accent-brand-700"
                 />
                 {copy.loyaltyConsent}
               </label>
@@ -803,20 +858,20 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                   maxLength={20}
                   placeholder={copy.loyaltyPhone}
                   aria-label={copy.loyaltyPhone}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-stone-300 px-3 text-sm"
+                  className="tawla-input mt-2"
                 />
               )}
             </fieldset>
           )}
 
-          <p className="text-center text-[11px] text-stone-500">
+          <p className="text-center text-[11px] text-ink-soft">
             <a href={`/confidentialite?lang=${lang}`} className="underline">
               {copy.privacyLink}
             </a>
           </p>
 
           {error && (
-            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+            <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
               {error}
             </p>
           )}
@@ -825,14 +880,14 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             <button
               type="submit"
               disabled={submitting || cartLines.length === 0}
-              className="min-h-12 flex-1 rounded-lg bg-brand-700 px-4 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="tawla-btn tawla-btn-primary min-h-12 flex-1"
             >
               {submitting ? copy.sending : error ? copy.retry : copy.send}
             </button>
             <button
               type="button"
               onClick={() => setStep("menu")}
-              className="min-h-12 rounded-lg border border-stone-300 px-4 py-3 font-semibold hover:bg-stone-100"
+              className="tawla-btn tawla-btn-secondary min-h-12"
             >
               {copy.modify}
             </button>
@@ -840,18 +895,62 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         </form>
       ) : (
         <>
-          <TableOrders token={token} language={lang} currency={menu.restaurant.currency} />
+          <TableOrders token={token} language={lang} currency={currency} />
+
+          <div className="mt-5 space-y-3">
+            <div className="relative">
+              <label htmlFor="dish-search" className="sr-only">
+                {copy.searchLabel}
+              </label>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-ink-soft"
+              >
+                ⌕
+              </span>
+              <input
+                id="dish-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={copy.searchPlaceholder}
+                className="tawla-input ps-9 pe-20"
+              />
+              {search !== "" && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="absolute inset-y-1 end-1 rounded-lg px-3 text-xs font-semibold text-brand-700 hover:bg-cream-100"
+                >
+                  {copy.clearSearch}
+                </button>
+              )}
+            </div>
+
+            <nav aria-label={copy.categoriesTitle} className="flex gap-2 overflow-x-auto pb-1">
+              {visibleCategories.map((category) => (
+                <a
+                  key={category.id}
+                  href={`#cat-${category.id}`}
+                  className="shrink-0 rounded-full border border-cream-200 bg-white px-3.5 py-2 text-xs font-semibold text-ink-soft shadow-sm transition hover:border-brand-300 hover:text-brand-800"
+                >
+                  {category.name}
+                </a>
+              ))}
+            </nav>
+          </div>
 
           <section
             aria-labelledby="filters-heading"
-            className="mt-6 rounded-xl border border-stone-200 bg-white p-3"
+            className="tawla-card mt-4 p-4"
           >
             <h2 id="filters-heading" className="text-sm font-bold">
               {copy.filtersTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-stone-500">{copy.filtersHint}</p>
+            <p className="mt-0.5 text-xs text-ink-soft">{copy.filtersHint}</p>
+
             {allergens.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-2.5 flex flex-wrap gap-2">
                 {allergens.map((allergen) => {
                   const active = selectedAllergens.has(allergen.code);
                   return (
@@ -867,10 +966,10 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                           return next;
                         })
                       }
-                      className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${
+                      className={`min-h-10 rounded-full border px-3 text-xs font-semibold transition ${
                         active
                           ? "border-amber-600 bg-amber-100 text-amber-900"
-                          : "border-stone-300 text-stone-700"
+                          : "border-cream-200 bg-white text-ink-soft hover:border-amber-300"
                       }`}
                     >
                       {active ? "✓ " : ""}
@@ -880,18 +979,55 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                 })}
               </div>
             )}
-            <p className="mt-2 text-[11px] font-semibold text-amber-900">
+
+            {diets.length > 0 && (
+              <>
+                <p className="mt-3 text-xs font-semibold text-ink-soft">{copy.dietsTitle}</p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {diets.map((diet) => {
+                    const active = selectedDiets.has(diet.code);
+                    return (
+                      <button
+                        key={diet.code}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setSelectedDiets((current) => {
+                            const next = new Set(current);
+                            if (next.has(diet.code)) next.delete(diet.code);
+                            else next.add(diet.code);
+                            return next;
+                          })
+                        }
+                        className={`min-h-10 rounded-full border px-3 text-xs font-semibold transition ${
+                          active
+                            ? "border-emerald-600 bg-emerald-100 text-emerald-900"
+                            : "border-cream-200 bg-white text-ink-soft hover:border-emerald-300"
+                        }`}
+                      >
+                        {active ? "✓ " : ""}
+                        {diet.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            <p className="mt-2.5 text-[11px] font-semibold text-amber-900">
               {copy.allergenWarning}
             </p>
           </section>
 
           <div className="mt-6 space-y-8">
             {visibleCategories.length === 0 && (
-              <p className="rounded-xl bg-stone-100 p-4 text-sm text-stone-600">{copy.noResult}</p>
+              <p className="rounded-2xl border border-dashed border-cream-200 bg-white p-6 text-center text-sm text-ink-soft">
+                {copy.noResult}
+              </p>
             )}
             {visibleCategories.map((category) => (
-              <section key={category.id}>
-                <h2 className="mb-3 text-lg font-bold">{category.name}</h2>
+              <section key={category.id} id={`cat-${category.id}`} className="scroll-mt-4">
+                <h2 className="mb-3 text-lg font-bold tracking-tight">{category.name}</h2>
                 <ul className="space-y-3">
                   {category.items.map((item) => {
                     const quantity = cart[item.id] ?? 0;
@@ -899,37 +1035,50 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                     return (
                       <li
                         key={item.id}
-                        className="flex gap-3 rounded-xl border border-stone-200 bg-white p-3"
+                        className={`tawla-card flex gap-3 overflow-hidden p-3 transition hover:shadow-lift ${
+                          unavailable ? "opacity-70" : ""
+                        }`}
                       >
-                        <DishImage
-                          alt={item.name}
-                          variants={item.imageVariants}
-                          blur={item.imageBlur}
-                          className="w-24"
-                        />
-                        <div className={`min-w-0 flex-1 ${unavailable ? "opacity-60" : ""}`}>
-                          <p className="font-semibold leading-5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDish(item)}
+                          aria-label={`${copy.viewDish} : ${item.name}`}
+                          className="shrink-0 self-start"
+                        >
+                          <DishImage
+                            alt={item.name}
+                            variants={item.imageVariants}
+                            blur={item.imageBlur}
+                            className="w-24 sm:w-28"
+                          />
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDish(item)}
+                            className="block text-start font-semibold leading-5"
+                          >
                             {item.name}
                             {unavailable && (
-                              <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                              <span className="tawla-chip ms-2 bg-amber-100 align-middle text-amber-900">
                                 {copy.unavailable}
                               </span>
                             )}
-                          </p>
+                          </button>
                           {item.description && (
-                            <p className="mt-1 line-clamp-2 text-xs text-stone-500">
+                            <p className="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">
                               {item.description}
                             </p>
                           )}
                           {item.dietaryTags.length > 0 && (
-                            <ul className="mt-1 flex flex-wrap gap-1">
+                            <ul className="mt-1.5 flex flex-wrap gap-1">
                               {item.dietaryTags.map((tag) => (
                                 <li
                                   key={tag.id}
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  className={`tawla-chip ${
                                     tag.kind === "allergen"
-                                      ? "bg-amber-100 text-amber-900"
-                                      : "bg-emerald-100 text-emerald-900"
+                                      ? "bg-amber-50 text-amber-900"
+                                      : "bg-emerald-50 text-emerald-900"
                                   }`}
                                 >
                                   {tag.kind === "allergen"
@@ -939,9 +1088,9 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                               ))}
                             </ul>
                           )}
-                          <div className="mt-2 flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold">
-                              {formatPrice(item.price, menu.restaurant.currency)}
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-brand-800">
+                              {formatPrice(item.price, currency)}
                             </span>
                             <div className="flex items-center gap-2">
                               {quantity > 0 && (
@@ -950,7 +1099,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                                     type="button"
                                     aria-label={`${copy.remove} ${item.name}`}
                                     onClick={() => changeQuantity(item.id, -1)}
-                                    className="h-11 w-11 rounded-full border border-stone-300 font-bold"
+                                    className="h-11 w-11 rounded-full border border-cream-200 bg-white font-bold hover:bg-cream-100"
                                   >
                                     −
                                   </button>
@@ -961,9 +1110,9 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                                 type="button"
                                 onClick={() => changeQuantity(item.id, 1)}
                                 disabled={unavailable}
-                                className="min-h-11 rounded-full bg-brand-700 px-4 text-xs font-semibold text-white disabled:opacity-50"
+                                className="tawla-btn tawla-btn-primary min-h-11 px-4 text-xs"
                               >
-                                {unavailable ? copy.unavailable : copy.add}
+                                {unavailable ? copy.unavailable : `+ ${copy.add}`}
                               </button>
                             </div>
                           </div>
@@ -976,17 +1125,31 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             ))}
           </div>
 
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur">
+          {hasActiveFilter && visibleCategories.length === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setSelectedAllergens(new Set());
+                setSelectedDiets(new Set());
+              }}
+              className="tawla-btn tawla-btn-secondary mt-3 w-full"
+            >
+              {copy.clearSearch}
+            </button>
+          )}
+
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-cream-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
             <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
               <div>
-                <p className="text-xs text-stone-500">{copy.items(itemCount)}</p>
-                <p className="text-lg font-bold">{formatPrice(total, menu.restaurant.currency)}</p>
+                <p className="text-xs text-ink-soft">{copy.items(itemCount)}</p>
+                <p className="text-lg font-bold">{formatPrice(total, currency)}</p>
               </div>
               <button
                 type="button"
                 disabled={cartLines.length === 0}
                 onClick={() => setStep("review")}
-                className="min-h-12 min-w-40 rounded-lg bg-brand-700 px-4 font-semibold text-white disabled:opacity-50"
+                className="tawla-btn tawla-btn-primary min-h-12 min-w-40"
               >
                 {copy.cart} ({itemCount})
               </button>
@@ -995,13 +1158,116 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         </>
       )}
 
+      {selectedDish && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4 animate-fade-in"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedDish(null);
+          }}
+        >
+          <div
+            ref={dishDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dish-dialog-title"
+            tabIndex={-1}
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white shadow-xl outline-none sm:rounded-3xl"
+          >
+            <div className="relative">
+              <DishImage
+                alt={selectedDish.name}
+                variants={selectedDish.imageVariants}
+                blur={selectedDish.imageBlur}
+                className="w-full"
+              />
+              <button
+                type="button"
+                onClick={() => setSelectedDish(null)}
+                aria-label={copy.close}
+                className="absolute end-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/95 text-lg font-bold text-ink shadow-card hover:bg-cream-100"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="space-y-3 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <h2 id="dish-dialog-title" className="text-xl font-bold leading-tight">
+                  {selectedDish.name}
+                </h2>
+                <span className="shrink-0 text-lg font-bold text-brand-800">
+                  {formatPrice(selectedDish.price, currency)}
+                </span>
+              </div>
+              {selectedDish.description && (
+                <p className="text-sm leading-6 text-ink-soft">{selectedDish.description}</p>
+              )}
+              {selectedDish.dietaryTags.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5">
+                  {selectedDish.dietaryTags.map((tag) => (
+                    <li
+                      key={tag.id}
+                      className={`tawla-chip ${
+                        tag.kind === "allergen"
+                          ? "bg-amber-50 text-amber-900"
+                          : "bg-emerald-50 text-emerald-900"
+                      }`}
+                    >
+                      {tag.kind === "allergen"
+                        ? copy.contains(tag.name)
+                        : copy.suitable(tag.name)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {selectedDishUnavailable ? (
+                <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+                  {copy.unavailable}
+                </p>
+              ) : (
+                <div className="flex items-center justify-between gap-3 border-t border-cream-200 pt-4">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label={`${copy.remove} ${selectedDish.name}`}
+                      onClick={() => changeQuantity(selectedDish.id, -1)}
+                      disabled={selectedDishQuantity === 0}
+                      className="h-12 w-12 rounded-full border border-cream-200 bg-white text-xl font-bold disabled:opacity-40"
+                    >
+                      −
+                    </button>
+                    <span className="w-8 text-center text-lg font-bold">
+                      {selectedDishQuantity}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`${copy.add} ${selectedDish.name}`}
+                      onClick={() => changeQuantity(selectedDish.id, 1)}
+                      className="h-12 w-12 rounded-full border border-cream-200 bg-white text-xl font-bold"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDish(null)}
+                    className="tawla-btn tawla-btn-primary min-h-12 flex-1"
+                  >
+                    {selectedDishQuantity > 0 ? copy.addToCart : copy.add}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {guideOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="guide-title"
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+            className="tawla-card w-full max-w-sm p-5 animate-fade-up"
           >
             <h2 id="guide-title" className="text-xl font-bold">
               {copy.guideTitle}
@@ -1026,7 +1292,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                   // Best effort only.
                 }
               }}
-              className="mt-5 min-h-12 w-full rounded-lg bg-brand-700 px-4 font-semibold text-white"
+              className="tawla-btn tawla-btn-primary mt-5 min-h-12 w-full"
             >
               {copy.guideStart}
             </button>

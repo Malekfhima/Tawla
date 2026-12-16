@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireSpacePage } from "@/lib/auth/session";
 import { listActiveOrders } from "@/lib/services/orders";
 import { getRestaurantSettings } from "@/lib/services/settings";
+import { listTodayFloor, type FloorTableView } from "@/lib/services/floor";
 import { KitchenBoard } from "@/components/staff/KitchenBoard";
 import { StaffHeader } from "@/components/staff/StaffHeader";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,6 +17,7 @@ export default async function KitchenPage() {
   let initialOrders: ActiveOrderView[] = [];
   let waitWarnMinutes = 8;
   let waitLateMinutes = 15;
+  let todayFloor: FloorTableView[] = [];
   let loadError: string | null = null;
 
   try {
@@ -24,6 +26,8 @@ export default async function KitchenPage() {
     const settings = await getRestaurantSettings(supabase);
     waitWarnMinutes = settings.waitWarnMinutes;
     waitLateMinutes = settings.waitLateMinutes;
+    // History is secondary: a failure here must not hide the active tickets.
+    todayFloor = await listTodayFloor(supabase).catch(() => []);
   } catch (error) {
     logServerError("page.staff.kitchen", error);
     loadError = isAppError(error)
@@ -50,6 +54,7 @@ export default async function KitchenPage() {
           role={session.role}
           waitWarnMinutes={waitWarnMinutes}
           waitLateMinutes={waitLateMinutes}
+          todayFloor={todayFloor}
         />
       )}
     </main>

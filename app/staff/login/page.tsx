@@ -1,73 +1,55 @@
 import Link from "next/link";
-import { loginAction } from "@/app/staff/login/actions";
+import { loginFormAction } from "@/app/staff/login/actions";
 import { sanitizeNextPath } from "@/lib/validators/auth";
+import { LoginForm } from "@/components/staff/LoginForm";
 
 export const dynamic = "force-dynamic";
-
-const ERRORS: Record<string, string> = {
-  invalid: "Email ou mot de passe incorrect.",
-  no_access: "Ce compte n'a pas accès à l'espace personnel. Contactez le gérant.",
-  config:
-    "Configuration Supabase manquante : renseignez NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY et SITE_URL dans .env.local, puis redémarrez le serveur.",
-};
 
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; next?: string }>;
 }) {
-  const { error, next } = await searchParams;
+  const { next } = await searchParams;
   const nextPath = sanitizeNextPath(next);
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-12">
-      <p className="text-xs font-semibold uppercase tracking-widest text-brand-600">Tawla</p>
-      <h1 className="mt-1 text-2xl font-bold">Espace personnel</h1>
-      <p className="mt-1 text-sm text-stone-500">Cuisine, service et administration.</p>
+    <div className="relative flex min-h-dvh flex-col overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 end-[-6rem] h-80 w-80 rounded-full bg-brand-100 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-[-8rem] start-[-6rem] h-80 w-80 rounded-full bg-cream-200 blur-3xl"
+      />
 
-      <form action={loginAction} className="mt-8 space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-        {nextPath && <input type="hidden" name="next" value={nextPath} />}
+      <main className="relative mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-12">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-700 text-lg font-bold text-white shadow-card"
+          >
+            T
+          </span>
+          <div>
+            <p className="tawla-eyebrow">Tawla</p>
+            <h1 className="text-2xl font-bold tracking-tight text-ink">Espace personnel</h1>
+          </div>
+        </div>
+        <p className="mt-3 text-sm leading-6 text-ink-soft">
+          Cuisine, service en salle et administration. Connectez-vous avec le compte fourni par
+          le gérant.
+        </p>
 
-        <label className="block text-sm font-semibold">
-          Email
-          <input
-            type="email"
-            name="email"
-            required
-            autoComplete="username"
-            className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal"
-          />
-        </label>
+        <LoginForm action={loginFormAction} nextPath={nextPath ?? undefined} />
 
-        <label className="block text-sm font-semibold">
-          Mot de passe
-          <input
-            type="password"
-            name="password"
-            required
-            minLength={8}
-            autoComplete="current-password"
-            className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 font-normal"
-          />
-        </label>
-
-        {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
-            {ERRORS[error] ?? "Connexion impossible."}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          className="w-full rounded-lg bg-brand-700 px-4 py-3 font-semibold text-white hover:bg-brand-900"
-        >
-          Se connecter
-        </button>
-      </form>
-
-      <Link href="/" className="mt-6 text-center text-xs text-stone-500 underline">
-        Retour à l&apos;accueil
-      </Link>
-    </main>
+        <p className="mt-6 text-center text-xs text-ink-soft">
+          <Link href="/" className="font-semibold text-brand-700 underline underline-offset-4">
+            Retour à l&apos;accueil
+          </Link>
+        </p>
+      </main>
+    </div>
   );
 }

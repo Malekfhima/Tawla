@@ -68,6 +68,15 @@ export interface ClientCopy {
   helpSent: string;
   helpError: string;
   paperMenu: string;
+  searchPlaceholder: string;
+  searchLabel: string;
+  clearSearch: string;
+  categoriesTitle: string;
+  allCategories: string;
+  dietsTitle: string;
+  viewDish: string;
+  close: string;
+  addToCart: string;
 }
 
 const FR: ClientCopy = {
@@ -115,7 +124,7 @@ const FR: ClientCopy = {
   cancelOrder: "Annuler ma commande",
   cancelling: "Annulation…",
   cancelHint: "Possible tant que la cuisine ne l'a pas commencée.",
-  cancelledByYou: "Vous avez annulé cette commande.",
+  cancelledByYou: "Cette commande a été annulée.",
   offline: "Connexion perdue. Nous réessayons automatiquement.",
   loyaltyTitle: "Carte de fidélité (facultatif)",
   loyaltyReward: (threshold) => `1 boisson offerte après ${threshold} commandes.`,
@@ -144,6 +153,15 @@ const FR: ClientCopy = {
   helpSent: "Un serveur arrive.",
   helpError: "Appel impossible. Réessayez ou levez la main.",
   paperMenu: "Menu papier",
+  searchPlaceholder: "Rechercher un plat…",
+  searchLabel: "Rechercher un plat",
+  clearSearch: "Effacer",
+  categoriesTitle: "Catégories",
+  allCategories: "Tout",
+  dietsTitle: "Régimes",
+  viewDish: "Voir le plat",
+  close: "Fermer",
+  addToCart: "Ajouter au panier",
 };
 
 const AR: ClientCopy = {
@@ -191,7 +209,7 @@ const AR: ClientCopy = {
   cancelOrder: "إلغاء طلبي",
   cancelling: "جارٍ الإلغاء…",
   cancelHint: "ممكن ما دام المطبخ لم يبدأ التحضير.",
-  cancelledByYou: "لقد ألغيت هذا الطلب.",
+  cancelledByYou: "تم إلغاء هذا الطلب.",
   offline: "انقطع الاتصال. سنعيد المحاولة تلقائياً.",
   loyaltyTitle: "بطاقة الولاء (اختياري)",
   loyaltyReward: (threshold) => `مشروب مجاني بعد ${threshold} طلبات.`,
@@ -220,6 +238,15 @@ const AR: ClientCopy = {
   helpSent: "النادل قادم.",
   helpError: "تعذر الاتصال. أعد المحاولة أو ارفع يدك.",
   paperMenu: "القائمة الورقية",
+  searchPlaceholder: "ابحث عن طبق…",
+  searchLabel: "البحث عن طبق",
+  clearSearch: "مسح",
+  categoriesTitle: "الفئات",
+  allCategories: "الكل",
+  dietsTitle: "الأنظمة الغذائية",
+  viewDish: "عرض الطبق",
+  close: "إغلاق",
+  addToCart: "أضف إلى السلة",
 };
 
 const EN: ClientCopy = {
@@ -267,7 +294,7 @@ const EN: ClientCopy = {
   cancelOrder: "Cancel my order",
   cancelling: "Cancelling…",
   cancelHint: "Possible until the kitchen starts it.",
-  cancelledByYou: "You cancelled this order.",
+  cancelledByYou: "This order was cancelled.",
   offline: "Connection lost. Retrying automatically.",
   loyaltyTitle: "Loyalty card (optional)",
   loyaltyReward: (threshold) => `1 free drink after ${threshold} orders.`,
@@ -296,6 +323,15 @@ const EN: ClientCopy = {
   helpSent: "A waiter is coming.",
   helpError: "Could not call. Try again or raise your hand.",
   paperMenu: "Paper menu",
+  searchPlaceholder: "Search a dish…",
+  searchLabel: "Search a dish",
+  clearSearch: "Clear",
+  categoriesTitle: "Categories",
+  allCategories: "All",
+  dietsTitle: "Diets",
+  viewDish: "View dish",
+  close: "Close",
+  addToCart: "Add to cart",
 };
 
 export const CLIENT_COPY: Record<Language, ClientCopy> = {
