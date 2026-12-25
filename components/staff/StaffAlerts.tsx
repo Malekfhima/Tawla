@@ -13,6 +13,9 @@ type Channel = ReturnType<ReturnType<typeof createClient>["channel"]>;
 export function StaffAlerts() {
   const [soundOn, setSoundOn] = useState(false);
   const [lastAlert, setLastAlert] = useState<string | null>(null);
+  // Read through a ref: toggling the sound must not tear down the subscription,
+  // or an order arriving at that moment would ring for nobody.
+  const soundOnRef = useRef(false);
   const audioRef = useRef<AudioContext | null>(null);
   const originalTitle = useRef<string>("");
   const blinkRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -60,7 +63,7 @@ export function StaffAlerts() {
         navigator.vibrate([180, 80, 180]);
       }
 
-      if (soundOn && audioRef.current) {
+      if (soundOnRef.current && audioRef.current) {
         const context = audioRef.current;
         const oscillator = context.createOscillator();
         const gain = context.createGain();
@@ -77,7 +80,7 @@ export function StaffAlerts() {
 
       startBlink();
     },
-    [soundOn, startBlink],
+    [startBlink],
   );
 
   useEffect(() => {
@@ -111,6 +114,7 @@ export function StaffAlerts() {
 
   async function toggleSound(): Promise<void> {
     if (soundOn) {
+      soundOnRef.current = false;
       setSoundOn(false);
       return;
     }
@@ -122,6 +126,7 @@ export function StaffAlerts() {
 
     audioRef.current = new AudioContextClass();
     await audioRef.current.resume().catch(() => undefined);
+    soundOnRef.current = true;
     setSoundOn(true);
   }
 

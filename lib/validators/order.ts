@@ -15,6 +15,16 @@ export const orderIdSchema = z.uuid("Identifiant de commande invalide.");
 
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 
+/** "Mes commandes" request: the token plus the caller's own order ids (required). */
+export const tableOrdersQuerySchema = z
+  .strictObject({
+    token: tokenSchema,
+    orderIds: z.array(orderIdSchema).max(20),
+  })
+  .strict();
+
+export type TableOrdersQuery = z.infer<typeof tableOrdersQuerySchema>;
+
 /** Removes control characters and collapses whitespace. */
 export function sanitizePersonName(value: string): string {
   return value
@@ -78,6 +88,8 @@ export const createOrderSchema = z
       .min(1, "Ajoutez au moins un article.")
       .max(30, "Maximum 30 lignes par commande."),
     note: orderNoteSchema,
+    /** Random id per order attempt: a retry with the same id never duplicates. */
+    requestId: z.uuid("Identifiant d'envoi invalide.").optional(),
     /** Optional loyalty opt-in: explicit consent, hashed before storage. */
     loyalty: loyaltyOptInSchema.optional(),
   })

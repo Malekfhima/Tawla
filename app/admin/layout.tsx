@@ -12,7 +12,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="min-h-dvh">
       <header className="no-print sticky top-0 z-30 border-b border-cream-200 bg-white/90 backdrop-blur">
         <div className="mx-auto max-w-6xl px-4 py-3">
-          <div className="flex items-center gap-3">
+          <div className="mb-2 flex items-center gap-3">
             <Link href="/admin" className="flex items-center gap-2">
               <span
                 aria-hidden="true"

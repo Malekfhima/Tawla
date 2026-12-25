@@ -104,3 +104,38 @@ describe("createOrder SQL error mapping", () => {
     );
   });
 });
+
+describe("createOrder retries", () => {
+  const requestId = "7b2d5f0e-3c1a-4d8e-9f60-1a2b3c4d5e6f";
+
+  it("sends the request id so a retry returns the same order", async () => {
+    const { client, rpc } = clientReturning(null);
+
+    await expect(createOrder(client, { ...input, requestId })).resolves.toBe("order-uuid");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith(
+      "create_order_once",
+      expect.objectContaining({ p_request_id: requestId }),
+    );
+  });
+
+  it("still orders when the idempotency migration is not applied", async () => {
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: null, error: { message: "not found", code: "PGRST202" } })
+      .mockResolvedValueOnce({ data: "order-uuid", error: null });
+    const client = { rpc } as unknown as SupabaseClient<Database>;
+
+    await expect(createOrder(client, { ...input, requestId })).resolves.toBe("order-uuid");
+    expect(rpc.mock.calls.map((call) => call[0])).toEqual(["create_order_once", "create_order"]);
+  });
+
+  it("does not send a second time on a real error", async () => {
+    const { client, rpc } = clientReturning("rate_limited");
+
+    await expect(createOrder(client, { ...input, requestId })).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});

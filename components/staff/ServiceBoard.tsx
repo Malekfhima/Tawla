@@ -23,6 +23,7 @@ const STATUS_LABEL: Record<string, string> = {
   new: "Nouvelle",
   preparing: "En préparation",
   ready: "Prête",
+  served: "Servie",
 };
 
 function waitMinutes(createdAt: string, now: number): number {
@@ -129,27 +130,6 @@ export function ServiceBoard({
   return (
     <div className="space-y-8">
       <ServiceRequestsPanel initialRequests={initialRequests} />
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <SoldOutPanel categories={availability} />
-        <TableActivePanel tables={tables} />
-      </div>
-
-      <FloorTables tables={todayFloor} waitWarnMinutes={waitWarnMinutes} waitLateMinutes={waitLateMinutes} />
-
-      {canTakeOrders && tables.length > 0 && menu.length > 0 && (
-        <details className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm">
-          <summary className="cursor-pointer font-bold text-brand-800">
-            Prendre la commande d&apos;une table
-          </summary>
-          <p className="mt-1 text-xs text-stone-500">
-            Pour un client qui préfère commander avec vous. Les prix sont calculés par la caisse.
-          </p>
-          <div className="mt-3">
-            <StaffOrderComposer tables={tables} menu={menu} />
-          </div>
-        </details>
-      )}
 
       <section aria-labelledby="ready-heading">
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -389,6 +369,27 @@ export function ServiceBoard({
           </ul>
         )}
       </section>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SoldOutPanel categories={availability} />
+        <TableActivePanel tables={tables} />
+      </div>
+
+      <FloorTables tables={todayFloor} waitWarnMinutes={waitWarnMinutes} waitLateMinutes={waitLateMinutes} />
+
+      {canTakeOrders && tables.length > 0 && menu.length > 0 && (
+        <details className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm">
+          <summary className="cursor-pointer font-bold text-brand-800">
+            Prendre la commande d&apos;une table
+          </summary>
+          <p className="mt-1 text-xs text-stone-500">
+            Pour un client qui préfère commander avec vous. Les prix sont calculés par la caisse.
+          </p>
+          <div className="mt-3">
+            <StaffOrderComposer tables={tables} menu={menu} />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -431,7 +432,7 @@ function FloorTables({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold">{order.personName}</span>
                     <span className="flex items-center gap-2 text-[11px]">
-                      <span className="rounded bg-white px-1.5 py-0.5">{order.status}</span>
+                      <span className="rounded bg-white px-1.5 py-0.5">{STATUS_LABEL[order.status] ?? order.status}</span>
                       {order.status !== "served" && (
                         <span
                           className={waitTone(

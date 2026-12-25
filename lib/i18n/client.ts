@@ -64,9 +64,6 @@ export interface ClientCopy {
   guideTitle: string;
   guideSteps: [string, string, string];
   guideStart: string;
-  help: string;
-  helpSent: string;
-  helpError: string;
   paperMenu: string;
   searchPlaceholder: string;
   searchLabel: string;
@@ -77,6 +74,10 @@ export interface ClientCopy {
   viewDish: string;
   close: string;
   addToCart: string;
+  updateCart: string;
+  etaSoon: string;
+  loyaltyPhoneInvalid: string;
+  tools: string;
 }
 
 const FR: ClientCopy = {
@@ -149,9 +150,6 @@ const FR: ClientCopy = {
     "Envoyez : suivez la préparation et appelez le serveur si besoin.",
   ],
   guideStart: "J'ai compris",
-  help: "Besoin d'aide ?",
-  helpSent: "Un serveur arrive.",
-  helpError: "Appel impossible. Réessayez ou levez la main.",
   paperMenu: "Menu papier",
   searchPlaceholder: "Rechercher un plat…",
   searchLabel: "Rechercher un plat",
@@ -162,6 +160,10 @@ const FR: ClientCopy = {
   viewDish: "Voir le plat",
   close: "Fermer",
   addToCart: "Ajouter au panier",
+  updateCart: "Mettre à jour",
+  etaSoon: "Encore quelques instants…",
+  loyaltyPhoneInvalid: "Numéro invalide : 8 à 15 chiffres.",
+  tools: "Options",
 };
 
 const AR: ClientCopy = {
@@ -234,9 +236,6 @@ const AR: ClientCopy = {
     "أرسل الطلب وتابعه، واطلب النادل عند الحاجة.",
   ],
   guideStart: "فهمت",
-  help: "تحتاج مساعدة؟",
-  helpSent: "النادل قادم.",
-  helpError: "تعذر الاتصال. أعد المحاولة أو ارفع يدك.",
   paperMenu: "القائمة الورقية",
   searchPlaceholder: "ابحث عن طبق…",
   searchLabel: "البحث عن طبق",
@@ -247,6 +246,10 @@ const AR: ClientCopy = {
   viewDish: "عرض الطبق",
   close: "إغلاق",
   addToCart: "أضف إلى السلة",
+  updateCart: "تحديث السلة",
+  etaSoon: "لحظات قليلة…",
+  loyaltyPhoneInvalid: "رقم غير صالح: من 8 إلى 15 رقماً.",
+  tools: "خيارات",
 };
 
 const EN: ClientCopy = {
@@ -319,9 +322,6 @@ const EN: ClientCopy = {
     "Send it, follow preparation and call a waiter if needed.",
   ],
   guideStart: "Got it",
-  help: "Need help?",
-  helpSent: "A waiter is coming.",
-  helpError: "Could not call. Try again or raise your hand.",
   paperMenu: "Paper menu",
   searchPlaceholder: "Search a dish…",
   searchLabel: "Search a dish",
@@ -332,6 +332,10 @@ const EN: ClientCopy = {
   viewDish: "View dish",
   close: "Close",
   addToCart: "Add to cart",
+  updateCart: "Update cart",
+  etaSoon: "Any moment now…",
+  loyaltyPhoneInvalid: "Invalid number: 8 to 15 digits.",
+  tools: "Options",
 };
 
 export const CLIENT_COPY: Record<Language, ClientCopy> = {

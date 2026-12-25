@@ -10,7 +10,8 @@ import type {
   OrderTrackingView,
 } from "@/types/app";
 import { getClientCopy } from "@/lib/i18n/client";
-import { dietOptions, filterMenuCategories } from "@/lib/menu/dietary";
+import { allergenOptions, dietOptions, filterMenuCategories } from "@/lib/menu/dietary";
+import { remainingMinutes } from "@/lib/orders/eta";
 import { createClient } from "@/lib/supabase/client";
 import { DishImage } from "@/components/client/DishImage";
 import { OrderRating } from "@/components/client/OrderRating";
@@ -35,6 +36,32 @@ interface StoredCart {
 
 const cartKey = (token: string) => `tawla:cart:${token}`;
 const orderKey = (token: string) => `tawla:order:${token}`;
+const ordersKey = (token: string) => `tawla:orders:${token}`;
+const placedKey = (orderId: string) => `tawla:placed:${orderId}`;
+
+/** crypto.randomUUID only exists on HTTPS (and localhost): retries stay best effort elsewhere. */
+function newRequestId(): string | undefined {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : undefined;
+}
+
+/** Remembers the orders placed by this browser for this table (max 20). */
+function rememberOwnOrder(token: string, orderId: string): void {
+  try {
+    let ids: string[] = [];
+    const raw = window.localStorage.getItem(ordersKey(token));
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        ids = parsed.filter((value): value is string => typeof value === "string");
+      }
+    }
+    const next = [orderId, ...ids.filter((id) => id !== orderId)].slice(0, 20);
+    window.localStorage.setItem(ordersKey(token), JSON.stringify(next));
+    window.localStorage.setItem(orderKey(token), orderId);
+  } catch {
+    // Private mode: the in-memory state still shows the confirmation.
+  }
+}
 
 function readStoredCart(token: string): StoredCart | null {
   try {
@@ -78,7 +105,11 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const [selectedDiets, setSelectedDiets] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState("");
   const [selectedDish, setSelectedDish] = useState<MenuItemView | null>(null);
-  const [helpStatus, setHelpStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [draftQuantity, setDraftQuantity] = useState(1);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [placedAt, setPlacedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [unavailableIds, setUnavailableIds] = useState<Set<string>>(() => new Set());
   const [cart, setCart] = useState<Record<string, number>>({});
   const [shared, setShared] = useState<Set<string>>(() => new Set());
@@ -96,6 +127,8 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const [readyAnnounced, setReadyAnnounced] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const restoredRef = useRef(false);
+  // Same cart, same id: "Réessayer" after a lost answer cannot order twice.
+  const requestRef = useRef<{ signature: string; id: string | undefined } | null>(null);
   const dishDialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -170,6 +203,8 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
       const storedOrder = window.localStorage.getItem(orderKey(token));
       if (storedOrder) {
         setOrderId(storedOrder);
+        const storedPlacedAt = Number(window.localStorage.getItem(placedKey(storedOrder)));
+        setPlacedAt(storedPlacedAt > 0 ? storedPlacedAt : null);
         setStep("tracking");
       }
     } catch {
@@ -210,20 +245,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     [menu.categories],
   );
 
-  const allergens = useMemo(
-    () => {
-      const seen = new Map<string, string>();
-      for (const category of menu.categories) {
-        for (const item of category.items) {
-          for (const tag of item.dietaryTags) {
-            if (tag.kind === "allergen") seen.set(tag.code, tag.name);
-          }
-        }
-      }
-      return [...seen.entries()].map(([code, name]) => ({ code, name }));
-    },
-    [menu.categories],
-  );
+  const allergens = useMemo(() => allergenOptions(menu.categories), [menu.categories]);
 
   const diets = useMemo(() => dietOptions(menu.categories), [menu.categories]);
 
@@ -316,6 +338,39 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     };
   }, [orderId]);
 
+  // The remaining time goes down on its own while the order is being cooked.
+  useEffect(() => {
+    if (!orderId) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [orderId]);
+
+  // Each step starts at its top, wherever the menu was scrolled to.
+  const previousStepRef = useRef(step);
+  useEffect(() => {
+    if (previousStepRef.current === step) return;
+    previousStepRef.current = step;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [step]);
+
+  // Highlight the category being read in the sticky bar.
+  useEffect(() => {
+    if (step !== "menu" || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.find((candidate) => candidate.isIntersecting);
+        if (entry) setActiveCategory(entry.target.id.replace(/^cat-/, ""));
+      },
+      { rootMargin: "-20% 0px -70% 0px" },
+    );
+    for (const category of visibleCategories) {
+      const section = document.getElementById(`cat-${category.id}`);
+      if (section) observer.observe(section);
+    }
+    return () => observer.disconnect();
+  }, [step, visibleCategories]);
+
   // Vibrate and announce once when the kitchen marks the order ready.
   useEffect(() => {
     if (!readyAnnounced) return;
@@ -343,6 +398,16 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     });
   }, []);
 
+  function openDish(item: MenuItemView): void {
+    setDraftQuantity(Math.max(1, cart[item.id] ?? 0));
+    setSelectedDish(item);
+  }
+
+  function confirmDish(item: MenuItemView): void {
+    changeQuantity(item.id, draftQuantity - (cart[item.id] ?? 0));
+    setSelectedDish(null);
+  }
+
   function toggleShared(itemId: string): void {
     setShared((current) => {
       const next = new Set(current);
@@ -368,25 +433,34 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     if (cartLines.length === 0) return;
 
     if (loyaltyOptIn && loyaltyPhone.trim().length < 6) {
-      setError(`${copy.loyaltyPhone} : 8 à 15 chiffres.`);
+      setError(copy.loyaltyPhoneInvalid);
       return;
     }
 
     setSubmitting(true);
+
+    const order = {
+      token,
+      person: trimmedPerson,
+      note: note.trim() === "" ? undefined : note.trim(),
+      items: cartLines.map((line) => ({
+        menu_item_id: line.item.id,
+        quantity: line.quantity,
+        shared: shared.has(line.item.id),
+      })),
+    };
+    const signature = JSON.stringify(order);
+    if (requestRef.current?.signature !== signature) {
+      requestRef.current = { signature, id: newRequestId() };
+    }
 
     try {
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept-Language": lang },
         body: JSON.stringify({
-          token,
-          person: trimmedPerson,
-          note: note.trim() === "" ? undefined : note.trim(),
-          items: cartLines.map((line) => ({
-            menu_item_id: line.item.id,
-            quantity: line.quantity,
-            shared: shared.has(line.item.id),
-          })),
+          ...order,
+          requestId: requestRef.current.id,
           ...(loyaltyOptIn
             ? { loyalty: { phone: loyaltyPhone.trim(), consent: true } }
             : {}),
@@ -404,6 +478,9 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         return;
       }
 
+      const sentAt = Date.now();
+      requestRef.current = null;
+      setPlacedAt(sentAt);
       setOrderId(data.orderId);
       setStep("tracking");
       setTracking(null);
@@ -413,9 +490,10 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
       setLoyaltyOptIn(false);
       setLoyaltyPhone("");
 
+      rememberOwnOrder(token, data.orderId);
       try {
-        window.localStorage.setItem(orderKey(token), data.orderId);
         window.localStorage.removeItem(cartKey(token));
+        window.localStorage.setItem(placedKey(data.orderId), String(sentAt));
       } catch {
         // Private mode: the in-memory state still shows the confirmation.
       }
@@ -476,23 +554,16 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
     }
   }
 
-  async function callWaiter(): Promise<void> {
-    setHelpStatus("sending");
-    try {
-      const response = await fetch("/api/service-requests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept-Language": lang },
-        body: JSON.stringify({ token, type: "waiter" }),
-      });
-      // 409 means a waiter call is already open: still a successful request.
-      setHelpStatus(response.ok || response.status === 409 ? "sent" : "error");
-    } catch {
-      setHelpStatus("error");
-    }
-  }
-
   function resetOrder(): void {
+    if (orderId) {
+      try {
+        window.localStorage.removeItem(placedKey(orderId));
+      } catch {
+        // Nothing to clean up.
+      }
+    }
     setOrderId(null);
+    setPlacedAt(null);
     setTracking(null);
     setStatusError(false);
     setReadyAnnounced(false);
@@ -510,7 +581,11 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
   const orderCode = tracking?.code ?? (orderId ? orderId.slice(0, 8) : "");
   const currency = menu.restaurant.currency;
 
-  const selectedDishQuantity = selectedDish ? (cart[selectedDish.id] ?? 0) : 0;
+  const waitMinutes = status
+    ? remainingMinutes(status, tracking?.etaMinutes ?? 12, placedAt, now)
+    : null;
+  const activeFilterCount = selectedAllergens.size + selectedDiets.size;
+  const selectedDishInCart = selectedDish ? (cart[selectedDish.id] ?? 0) > 0 : false;
   const selectedDishUnavailable = selectedDish ? unavailableIds.has(selectedDish.id) : false;
 
   return (
@@ -520,70 +595,34 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         simple ? "simple-mode text-lg" : ""
       }`}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-cream-200 pb-4">
-        <div className="min-w-0">
-          <p className="tawla-eyebrow">{menu.restaurant.name}</p>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <span className="inline-flex h-9 min-w-9 items-center justify-center rounded-xl bg-brand-700 px-2 text-base text-white">
-              {menu.table.number}
-            </span>
-            {copy.table} {menu.table.number}
-          </h1>
+      <header className="tawla-hero -mx-4 -mt-5 px-5 pb-14 pt-6 sm:-mx-6 sm:rounded-b-[2rem]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-brand-100">{menu.restaurant.name}</p>
+            <h1 className="mt-1 text-3xl font-bold tracking-tight text-white">
+              {copy.table} {menu.table.number}
+            </h1>
+          </div>
+          <nav aria-label="Language" className="flex gap-1 rounded-full bg-black/20 p-1">
+            {(["fr", "ar", "en"] as const).map((code) => (
+              <Link
+                key={code}
+                href={`/t/${token}?lang=${code}`}
+                aria-current={code === lang ? "true" : undefined}
+                onClick={() => {
+                  // C2: remember the choice for the next scan on this device.
+                  document.cookie = `tawla_lang=${code}; path=/; max-age=31536000; samesite=lax`;
+                }}
+                className={`flex min-h-10 min-w-10 items-center justify-center rounded-full px-2 text-xs font-bold uppercase transition ${
+                  code === lang ? "bg-white text-brand-800" : "text-white hover:bg-white/15"
+                }`}
+              >
+                {code}
+              </Link>
+            ))}
+          </nav>
         </div>
-        <nav aria-label="Language" className="flex gap-1 rounded-xl bg-cream-100 p-1">
-          {(["fr", "ar", "en"] as const).map((code) => (
-            <Link
-              key={code}
-              href={`/t/${token}?lang=${code}`}
-              aria-current={code === lang ? "true" : undefined}
-              onClick={() => {
-                // C2: remember the choice for the next scan on this device.
-                document.cookie = `tawla_lang=${code}; path=/; max-age=31536000; samesite=lax`;
-              }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase transition ${
-                code === lang ? "bg-white text-brand-800 shadow-sm" : "text-ink-soft hover:bg-white/60"
-              }`}
-            >
-              {code}
-            </Link>
-          ))}
-        </nav>
       </header>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={toggleSimple}
-          aria-pressed={simple}
-          className={`tawla-btn min-h-10 px-3 text-xs ${
-            simple
-              ? "border border-brand-700 bg-brand-50 text-brand-900"
-              : "tawla-btn-secondary min-h-10 px-3 text-xs"
-          }`}
-        >
-          {simple ? copy.simpleOn : copy.simpleMode}
-        </button>
-        <button
-          type="button"
-          onClick={() => void callWaiter()}
-          disabled={helpStatus === "sending" || helpStatus === "sent"}
-          className="tawla-btn min-h-10 border border-emerald-600 bg-emerald-50 px-3 text-xs text-emerald-900 disabled:opacity-70"
-        >
-          {helpStatus === "sent" ? copy.helpSent : `🔔 ${copy.help}`}
-        </button>
-        <a
-          href={`/t/${token}/menu-papier?lang=${lang}`}
-          className="tawla-btn tawla-btn-secondary min-h-10 px-3 text-xs"
-        >
-          {copy.paperMenu}
-        </a>
-      </div>
-
-      {helpStatus === "error" && (
-        <p role="alert" className="mt-2 rounded-xl bg-amber-50 p-2 text-xs text-amber-900">
-          {copy.helpError}
-        </p>
-      )}
 
       <ServiceRequestButtons token={token} language={lang} />
       <TableBill token={token} language={lang} />
@@ -624,9 +663,9 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             </p>
           )}
 
-          {status !== "cancelled" && (
+          {waitMinutes !== null && (
             <p className="mt-1 text-sm text-ink-soft">
-              {copy.eta(tracking?.etaMinutes ?? 12)}
+              {waitMinutes > 0 ? copy.eta(waitMinutes) : copy.etaSoon}
             </p>
           )}
 
@@ -664,9 +703,12 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             <div className="mt-5 rounded-xl border border-cream-200 bg-cream-50 p-3">
               <p className="tawla-eyebrow">{copy.dishes}</p>
               <ul className="mt-2 divide-y divide-cream-200 text-sm">
-                {tracking.items.map((item) => (
+                {tracking.items.map((item) => {
+                  // The kitchen may close a ticket without ticking every dish.
+                  const itemReady = item.ready || status === "ready" || status === "served";
+                  return (
                   <li key={item.id} className="flex items-center justify-between gap-2 py-2">
-                    <span className={item.ready ? "text-ink-soft line-through" : "font-medium"}>
+                    <span className={itemReady ? "text-ink-soft line-through" : "font-medium"}>
                       {item.quantity} × {item.name}
                       {item.shared && (
                         <span className="tawla-chip ms-2 bg-brand-50 text-brand-800">
@@ -676,15 +718,16 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                     </span>
                     <span
                       className={`tawla-chip ${
-                        item.ready
+                        itemReady
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-cream-200 text-ink-soft"
                       }`}
                     >
-                      {item.ready ? `✓ ${copy.dishReady}` : copy.dishPending}
+                      {itemReady ? `✓ ${copy.dishReady}` : copy.dishPending}
                     </span>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -897,52 +940,73 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         <>
           <TableOrders token={token} language={lang} currency={currency} />
 
-          <div className="mt-5 space-y-3">
-            <div className="relative">
-              <label htmlFor="dish-search" className="sr-only">
-                {copy.searchLabel}
-              </label>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-ink-soft"
-              >
-                ⌕
-              </span>
-              <input
-                id="dish-search"
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={copy.searchPlaceholder}
-                className="tawla-input ps-9 pe-20"
-              />
-              {search !== "" && (
+          <div className="sticky top-0 z-10 -mx-4 mt-4 border-b border-cream-200 bg-cream-50/95 px-4 pb-2 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <label htmlFor="dish-search" className="sr-only">
+                  {copy.searchLabel}
+                </label>
+                <SearchIcon />
+                <input
+                  id="dish-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder={copy.searchPlaceholder}
+                  className="tawla-input tawla-search ps-10 pe-4"
+                />
+              </div>
+              {(allergens.length > 0 || diets.length > 0) && (
                 <button
                   type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute inset-y-1 end-1 rounded-lg px-3 text-xs font-semibold text-brand-700 hover:bg-cream-100"
+                  onClick={() => setFiltersOpen((current) => !current)}
+                  aria-expanded={filtersOpen}
+                  aria-controls="menu-filters"
+                  aria-label={copy.filtersTitle}
+                  className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition ${
+                    filtersOpen || activeFilterCount > 0
+                      ? "border-brand-700 bg-brand-50 text-brand-800"
+                      : "border-cream-200 bg-white text-ink-soft"
+                  }`}
                 >
-                  {copy.clearSearch}
+                  <FilterIcon />
+                  {activeFilterCount > 0 && (
+                    <span className="absolute -end-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-700 px-1 text-[11px] font-bold text-white">
+                      {activeFilterCount}
+                    </span>
+                  )}
                 </button>
               )}
             </div>
 
-            <nav aria-label={copy.categoriesTitle} className="flex gap-2 overflow-x-auto pb-1">
-              {visibleCategories.map((category) => (
-                <a
-                  key={category.id}
-                  href={`#cat-${category.id}`}
-                  className="shrink-0 rounded-full border border-cream-200 bg-white px-3.5 py-2 text-xs font-semibold text-ink-soft shadow-sm transition hover:border-brand-300 hover:text-brand-800"
-                >
-                  {category.name}
-                </a>
-              ))}
+            <nav
+              aria-label={copy.categoriesTitle}
+              className="tawla-no-scrollbar mt-2 flex gap-2 overflow-x-auto pb-1"
+            >
+              {visibleCategories.map((category, index) => {
+                const active =
+                  activeCategory === null ? index === 0 : activeCategory === category.id;
+                return (
+                  <a
+                    key={category.id}
+                    href={`#cat-${category.id}`}
+                    aria-current={active ? "true" : undefined}
+                    className={`flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold transition ${
+                      active ? "bg-ink text-white" : "bg-cream-100 text-ink-soft hover:bg-cream-200"
+                    }`}
+                  >
+                    {category.name}
+                  </a>
+                );
+              })}
             </nav>
           </div>
 
+          {filtersOpen && (
           <section
+            id="menu-filters"
             aria-labelledby="filters-heading"
-            className="tawla-card mt-4 p-4"
+            className="tawla-card mt-4 p-4 animate-fade-up"
           >
             <h2 id="filters-heading" className="text-sm font-bold">
               {copy.filtersTitle}
@@ -1018,6 +1082,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
               {copy.allergenWarning}
             </p>
           </section>
+          )}
 
           <div className="mt-6 space-y-8">
             {visibleCategories.length === 0 && (
@@ -1026,8 +1091,8 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
               </p>
             )}
             {visibleCategories.map((category) => (
-              <section key={category.id} id={`cat-${category.id}`} className="scroll-mt-4">
-                <h2 className="mb-3 text-lg font-bold tracking-tight">{category.name}</h2>
+              <section key={category.id} id={`cat-${category.id}`} className="scroll-mt-32">
+                <h2 className="mb-3 text-xl font-bold tracking-tight">{category.name}</h2>
                 <ul className="space-y-3">
                   {category.items.map((item) => {
                     const quantity = cart[item.id] ?? 0;
@@ -1041,7 +1106,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                       >
                         <button
                           type="button"
-                          onClick={() => setSelectedDish(item)}
+                          onClick={() => openDish(item)}
                           aria-label={`${copy.viewDish} : ${item.name}`}
                           className="shrink-0 self-start"
                         >
@@ -1049,14 +1114,14 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                             alt={item.name}
                             variants={item.imageVariants}
                             blur={item.imageBlur}
-                            className="w-24 sm:w-28"
+                            className="w-24 sm:w-32"
                           />
                         </button>
                         <div className="min-w-0 flex-1">
                           <button
                             type="button"
-                            onClick={() => setSelectedDish(item)}
-                            className="block text-start font-semibold leading-5"
+                            onClick={() => openDish(item)}
+                            className="block text-start text-base font-semibold leading-snug"
                           >
                             {item.name}
                             {unavailable && (
@@ -1088,33 +1153,44 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                               ))}
                             </ul>
                           )}
-                          <div className="mt-2.5 flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-brand-800">
+                          <div className="mt-3 flex items-center justify-between gap-2">
+                            <span className="whitespace-nowrap font-bold text-brand-800">
                               {formatPrice(item.price, currency)}
                             </span>
-                            <div className="flex items-center gap-2">
-                              {quantity > 0 && (
-                                <>
-                                  <button
-                                    type="button"
-                                    aria-label={`${copy.remove} ${item.name}`}
-                                    onClick={() => changeQuantity(item.id, -1)}
-                                    className="h-11 w-11 rounded-full border border-cream-200 bg-white font-bold hover:bg-cream-100"
-                                  >
-                                    −
-                                  </button>
-                                  <span className="w-5 text-center font-semibold">{quantity}</span>
-                                </>
-                              )}
+                            {quantity > 0 ? (
+                              <div className="flex items-center gap-1 rounded-full bg-brand-50 p-0.5">
+                                <button
+                                  type="button"
+                                  aria-label={`${copy.remove} ${item.name}`}
+                                  onClick={() => changeQuantity(item.id, -1)}
+                                  className="h-11 w-11 rounded-full bg-white text-lg font-bold text-brand-800 shadow-sm"
+                                >
+                                  −
+                                </button>
+                                <span key={quantity} className="w-7 text-center font-bold animate-pop">
+                                  {quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`${copy.add} ${item.name}`}
+                                  onClick={() => changeQuantity(item.id, 1)}
+                                  disabled={unavailable || quantity >= 20}
+                                  className="h-11 w-11 rounded-full bg-brand-700 text-lg font-bold text-white disabled:opacity-40"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
+                                aria-label={`${copy.add} ${item.name}`}
                                 onClick={() => changeQuantity(item.id, 1)}
                                 disabled={unavailable}
-                                className="tawla-btn tawla-btn-primary min-h-11 px-4 text-xs"
+                                className="tawla-btn tawla-btn-primary rounded-full px-5"
                               >
-                                {unavailable ? copy.unavailable : `+ ${copy.add}`}
+                                {copy.add}
                               </button>
-                            </div>
+                            )}
                           </div>
                         </div>
                       </li>
@@ -1139,22 +1215,47 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             </button>
           )}
 
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-cream-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
-            <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-ink-soft">{copy.items(itemCount)}</p>
-                <p className="text-lg font-bold">{formatPrice(total, currency)}</p>
-              </div>
+          <div className="mt-10 flex flex-wrap justify-center gap-2" aria-label={copy.tools} role="group">
+            <button
+              type="button"
+              onClick={toggleSimple}
+              aria-pressed={simple}
+              className={`tawla-btn text-xs ${
+                simple ? "border border-brand-700 bg-brand-50 text-brand-900" : "tawla-btn-secondary"
+              }`}
+            >
+              {simple ? copy.simpleOn : copy.simpleMode}
+            </button>
+            <a
+              href={`/t/${token}/menu-papier?lang=${lang}`}
+              className="tawla-btn tawla-btn-secondary text-xs"
+            >
+              {copy.paperMenu}
+            </a>
+          </div>
+
+          {itemCount > 0 && (
+            <div className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-slide-up">
               <button
                 type="button"
-                disabled={cartLines.length === 0}
                 onClick={() => setStep("review")}
-                className="tawla-btn tawla-btn-primary min-h-12 min-w-40"
+                className="mx-auto flex min-h-14 w-full max-w-2xl items-center gap-3 rounded-2xl bg-ink px-4 text-white shadow-lift transition active:scale-[0.99]"
               >
-                {copy.cart} ({itemCount})
+                <span
+                  key={itemCount}
+                  aria-hidden="true"
+                  className="flex h-8 min-w-8 items-center justify-center rounded-full bg-brand-500 px-2 text-sm font-bold animate-pop"
+                >
+                  {itemCount}
+                </span>
+                <span className="flex-1 text-start text-base font-semibold">
+                  {copy.cart}
+                  <span className="sr-only"> ({copy.items(itemCount)})</span>
+                </span>
+                <span className="text-base font-bold">{formatPrice(total, currency)}</span>
               </button>
             </div>
-          </div>
+          )}
         </>
       )}
 
@@ -1171,7 +1272,7 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
             aria-modal="true"
             aria-labelledby="dish-dialog-title"
             tabIndex={-1}
-            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white shadow-xl outline-none sm:rounded-3xl"
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white shadow-xl outline-none sm:rounded-3xl animate-slide-up"
           >
             <div className="relative">
               <DishImage
@@ -1225,34 +1326,36 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
                 </p>
               ) : (
                 <div className="flex items-center justify-between gap-3 border-t border-cream-200 pt-4">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       aria-label={`${copy.remove} ${selectedDish.name}`}
-                      onClick={() => changeQuantity(selectedDish.id, -1)}
-                      disabled={selectedDishQuantity === 0}
+                      onClick={() => setDraftQuantity((current) => current - 1)}
+                      disabled={draftQuantity <= (selectedDishInCart ? 0 : 1)}
                       className="h-12 w-12 rounded-full border border-cream-200 bg-white text-xl font-bold disabled:opacity-40"
                     >
                       −
                     </button>
-                    <span className="w-8 text-center text-lg font-bold">
-                      {selectedDishQuantity}
+                    <span aria-live="polite" className="w-8 text-center text-lg font-bold">
+                      {draftQuantity}
                     </span>
                     <button
                       type="button"
                       aria-label={`${copy.add} ${selectedDish.name}`}
-                      onClick={() => changeQuantity(selectedDish.id, 1)}
-                      className="h-12 w-12 rounded-full border border-cream-200 bg-white text-xl font-bold"
+                      onClick={() => setDraftQuantity((current) => current + 1)}
+                      disabled={draftQuantity >= 20}
+                      className="h-12 w-12 rounded-full border border-cream-200 bg-white text-xl font-bold disabled:opacity-40"
                     >
                       +
                     </button>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedDish(null)}
-                    className="tawla-btn tawla-btn-primary min-h-12 flex-1"
+                    onClick={() => confirmDish(selectedDish)}
+                    className="tawla-btn tawla-btn-primary min-h-12 flex-1 flex-wrap gap-x-2 gap-y-0"
                   >
-                    {selectedDishQuantity > 0 ? copy.addToCart : copy.add}
+                    <span>{selectedDishInCart ? copy.updateCart : copy.addToCart}</span>
+                    <span>{formatPrice(selectedDish.price * draftQuantity, currency)}</span>
                   </button>
                 </div>
               )}
@@ -1300,5 +1403,38 @@ export function ClientMenu({ menu, token }: ClientMenuProps) {
         </div>
       )}
     </main>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className="pointer-events-none absolute inset-y-0 start-3 my-auto h-5 w-5 text-ink-soft"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <circle cx="9" cy="9" r="5.5" />
+      <path d="m13.5 13.5 3.5 3.5" />
+    </svg>
+  );
+}
+
+function FilterIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <path d="M3 6h14M6 10h8M8.5 14h3" />
+    </svg>
   );
 }

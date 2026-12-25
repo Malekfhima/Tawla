@@ -184,19 +184,17 @@ export function TableBill({ token, language }: TableBillProps) {
     };
   }, [showSplit, mode, parts, token, language]);
 
-  if (!bill) return null;
+  if (!bill || bill.orders.length === 0) return null;
 
   return (
-    <section
-      aria-labelledby="table-bill-title"
-      className="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="table-bill-title" className="text-sm font-bold">
-          {copy.title}
-        </h2>
-        <span className="text-xs text-stone-500">{copy.hint}</span>
-      </div>
+    <details className="tawla-card tawla-disclosure mt-3 px-4 py-1">
+      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3">
+        <h2 className="text-sm font-bold">{copy.title}</h2>
+        <span className="ms-auto text-sm font-bold text-brand-800">
+          {bill.remaining > 0 ? money(bill.remaining, bill.currency) : `✓ ${money(bill.total, bill.currency)}`}
+        </span>
+      </summary>
+      <p className="text-xs text-stone-500">{copy.hint}</p>
 
       <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
         <div className="rounded-lg bg-stone-50 p-2">
@@ -327,8 +325,11 @@ export function TableBill({ token, language }: TableBillProps) {
 
               {split && split.shares.length > 0 && (
                 <ul className="mt-2 divide-y divide-stone-100 text-sm">
-                  {split.shares.map((share) => (
-                    <li key={share.label} className="flex justify-between gap-2 py-1.5">
+                  {split.shares.map((share, index) => (
+                    <li
+                      key={`${share.label}-${index}`}
+                      className="flex justify-between gap-2 py-1.5"
+                    >
                       <span className="truncate">{share.label}</span>
                       <span className="font-semibold">{money(share.amount, bill.currency)}</span>
                     </li>
@@ -339,6 +340,6 @@ export function TableBill({ token, language }: TableBillProps) {
           )}
         </div>
       )}
-    </section>
+    </details>
   );
 }

@@ -29,9 +29,19 @@ export function DishImage({
     return (
       <div
         aria-hidden="true"
-        className={`flex aspect-[4/3] shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-stone-100 to-stone-200 ${className}`}
+        className={`flex aspect-[4/3] shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-brand-50 to-brand-200 ${className}`}
       >
-        <span className="text-lg font-bold text-stone-400">{alt.slice(0, 1).toUpperCase()}</span>
+        <svg
+          viewBox="0 0 48 48"
+          className="h-2/5 w-2/5 text-brand-600/60"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        >
+          <path d="M6 35h36M9 35a15 15 0 0 1 30 0M24 20v-3M16 41h16" />
+          <path d="M16 31a8.5 8.5 0 0 1 5-5" />
+        </svg>
       </div>
     );
   }

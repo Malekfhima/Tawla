@@ -306,8 +306,11 @@ function SessionCard({ session }: { session: SessionWithBill }) {
 
         {split && split.shares.length > 0 && (
           <ul className="mt-2 divide-y divide-stone-100 text-sm">
-            {split.shares.map((share) => (
-              <li key={share.label} className="flex justify-between gap-2 py-1.5">
+            {split.shares.map((share, index) => (
+              <li
+                key={`${share.label}-${index}`}
+                className="flex justify-between gap-2 py-1.5"
+              >
                 <span className="truncate">{share.label}</span>
                 <span className="font-semibold">{money(share.amount, bill.currency)}</span>
               </li>

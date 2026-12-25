@@ -219,7 +219,7 @@ Variables optionnelles (voir section 18) :
 
 4.3 Appliquer les migrations SQL
 --------------------------------
-Onze fichiers dans supabase/migrations/, a executer dans l'ordre de leur nom.
+Treize fichiers dans supabase/migrations/, a executer dans l'ordre de leur nom.
 Les dates commencent par 20261205... et sont ainsi triees naturellement.
 
   1. 20261205000000_baseline_schema.sql
@@ -498,7 +498,8 @@ app/admin/page.tsx       Tableau de bord : getDailyStats (ventes hors
                          annulations et motif principal) + panier moyen, note
                          moyenne reelle (listRecentRatings), graphique en
                          barres des plats les plus vendus du jour, cartes de
-                         liens rapides.
+                         liens rapides dont "Caisse & paiements"
+                         (/staff/serveur/addition).
 app/admin/menu/page.tsx  Gestion de la carte : categories, plats, photos,
                          tags, disponibilite, deplacement.
 app/admin/tables/page.tsx  Liste, creation de table, regeneration du jeton.
@@ -552,7 +553,8 @@ Client :
 - TableBill.tsx             Addition cote client et partage.
 
 Staff :
-- StaffHeader.tsx           En-tete staff : titre, role, email, navigation,
+- StaffHeader.tsx           En-tete staff : titre, role, email, navigation
+                            (dont lien "Caisse" pour serveur et admin),
                             deconnexion, <StaffAlerts>.
 - LoginForm.tsx             Formulaire de connexion client : validation
                             des champs, afficher/masquer le mot de passe,
@@ -579,7 +581,8 @@ Staff :
 
 Admin :
 - AdminNav.tsx              Navigation admin client : lien actif, defilement
-                            horizontal sur mobile.
+                            horizontal sur mobile, liens Cuisine / Service /
+                            Caisse (/staff/serveur/addition).
 - ActionForm.tsx            Formulaire generique appelant une Server Action
                             et affichant succes/erreur.
 - SettingsPanel.tsx         Formulaire des reglages + export/suppression
@@ -608,8 +611,9 @@ lib/dates.ts               Journee du restaurant en heure de Tunis
 lib/qr.ts                  buildTableUrl(SITE_URL, token), generateQrPng.
 lib/orders/transitions.ts  Matrice ORDER_TRANSITIONS, canTransition,
                            assertTransition, nextStatus.
-lib/orders/group.ts        groupOrdersByTable (regroupe par table, calcule
-                           l'attente), formatMoney.
+lib/orders/group.ts        formatMoney.
+lib/orders/production.ts   ordersByStatus (colonnes cuisine), productionSummary.
+lib/orders/eta.ts          remainingMinutes (decompte affiche au client).
 lib/loyalty/phone.ts       hashPhoneInput(telephone, LOYALTY_HASH_PEPPER) :
                            normalisation + HMAC/SHA, renvoie null si invalide.
 lib/menu/dietary.ts        Fonctions pures : deduplication des tags, filtrage
@@ -736,7 +740,7 @@ types/app.ts       Types metier : OrderStatus, ACTIVE_ORDER_STATUSES,
    choix de quantite, fermeture par Echap), ajout au panier.
    - Mode simple : texte agrandi, boutons >= 48 px, guide en 3 etapes a la
      premiere visite, preference conservee.
-   - "Besoin d'aide ?" cree une demande serveur de type other/waiter.
+   - "Appeler le serveur" cree une demande de type waiter.
    - Lien "Menu papier" -> /t/<token>/menu-papier (A4, imprimable).
 4) Panier : quantites 1-20, note de commande (<= 200), option "Pour la
    table" par ligne, total affiche, ecran de recapitulatif avant envoi
@@ -761,10 +765,13 @@ types/app.ts       Types metier : OrderStatus, ACTIVE_ORDER_STATUSES,
      Le message affiche est neutre (le suivi ne sait pas qui a annule).
    - Une fois "served", formulaire de note :
      POST /api/orders/<id>/rating { rating, comment } -> submit_order_rating.
-7) "Ma table" : POST /api/table/orders { token } -> table_orders(token).
-   Renvoie uniquement les commandes actives (new/preparing/ready) de la
-   table du jeton : code, prenom, statut, total, plats (partage/pret),
-   total de table.
+7) "Mes commandes" : POST /api/table/orders { token, orderIds } ->
+   table_orders(token), puis filtrage serveur sur les seuls orderIds du
+   telephone (stockes dans localStorage: tawla:order:<token> et
+   tawla:orders:<token>, 20 max). Chaque client ne voit que ses propres
+   commandes actives (new/preparing/ready) : code, prenom, statut, total,
+   plats (partage/pret) et son total. Aucune commande d'un autre client
+   de la table n'est renvoyee.
 8) Appels de table : POST /api/service-requests { token, type, paymentMethod? }
    (types waiter | bill | water | other ; paiement seulement pour "bill").
    - Anti-doublon : si une demande ouverte du meme type existe deja pour la
@@ -830,7 +837,8 @@ types/app.ts       Types metier : OrderStatus, ACTIVE_ORDER_STATUSES,
 - /admin : statistiques du jour (journee Africa/Tunis) : ventes hors
   annulations, temps moyen, panier moyen, note moyenne reelle des avis,
   graphique en barres des plats les plus vendus, annulations, liens rapides.
-  Navigation responsive avec page active (AdminNav).
+  Navigation responsive avec page active (AdminNav, inclut un lien
+  "Caisse" vers /staff/serveur/addition pour encaisser especes ou carte).
 - /admin/menu : creer/modifier categories et plats (noms fr/ar/en,
   description_fr, prix >= 0, position), photo (upload verifie : MIME, magic
   bytes, taille <= 2 Mo, conversion Sharp en 3 WebP + placeholder ; anciens
@@ -934,15 +942,18 @@ DELETE : annule un appel encore ouvert.
   la demande appartient a la table du jeton et est encore "open").
   Reponse 200 : { id, status: "cancelled" }.
 
-9.6 POST /api/table/orders — Ma table
--------------------------------------
+9.6 POST /api/table/orders — Mes commandes
+-----------------------------------------
 - Limite : 40/min/IP.
-- Corps : { "token": "..." }.
+- Corps : { "token": "...", "orderIds": ["<uuid>", ...] } (orderIds
+  obligatoire, 20 maximum).
 - Appelle table_orders(token) : uniquement les commandes actives de la table
-  du jeton.
+  du jeton, puis ne garde que celles dont l'id est dans orderIds et
+  recalcule total = somme de ces commandes.
 - Reponse 200 : { tableNumber, orders: [ { id, code, personName, status,
   total, createdAt, items: [ { name, quantity, ready, shared } ] } ], total }.
-- Jeton invalide -> 404/400 INVALID_TABLE.
+- Jeton invalide ou corps invalide -> 404/400 INVALID_TABLE.
+- Aucune autre commande de la table n'est renvoyee.
 
 9.7 POST /api/table/bill — addition client
 ------------------------------------------
@@ -1081,8 +1092,8 @@ ClientMenu geres cote navigateur (state React) :
 
 11.2 Staff (/staff/cuisine, /staff/serveur, /staff/serveur/addition)
 -------------------------------------------------------------------
-- En-tete commun StaffHeader (titre, role, email, liens selon role,
-  deconnexion, StaffAlerts).
+- En-tete commun StaffHeader (titre, role, email, liens selon role dont
+  "Caisse" pour serveur et admin, deconnexion, StaffAlerts).
 - Connexion : LoginForm (validation, afficher/masquer le mot de passe,
   chargement, erreurs en place).
 - KitchenBoard : colonnes Nouveau / En preparation / Pret triees de la plus
@@ -1098,10 +1109,11 @@ ClientMenu geres cote navigateur (state React) :
 11.3 Admin (/admin/*)
 ---------------------
 - AdminLayout : requireAdminPage + en-tete collant + AdminNav (page
-  active, defilement horizontal sur mobile) + deconnexion.
+  active, defilement horizontal sur mobile, liens Cuisine / Service /
+  Caisse) + deconnexion.
 - Tableau de bord (/admin) : ventes, temps moyen, panier moyen, note
   moyenne reelle, graphique en barres des plats les plus vendus, liens
-  rapides.
+  rapides dont "Caisse & paiements" (/staff/serveur/addition).
 - SettingsPanel : seuils, fidelite, retention, zone export/suppression
   fidelite et purge.
 - ActionForm : enveloppe generique d'un formulaire (etat pending, succes,
@@ -1737,7 +1749,7 @@ Fichiers (26) et objets testes :
 - tests/validators/billing.test.ts : validation des paiements, partages,
   addition client.
 
-Apres l'audit (v1.1.0) : 204 tests, 26 fichiers, tous verts, et tsc --noEmit
+Apres l'audit (v1.1.0) : 206 tests, 26 fichiers, tous verts, et tsc --noEmit
 sans erreur ; npm run build reussi (toutes les routes compilees).
 (Verifier avec npm test, npm run lint et npm run build apres toute
 modification. Non executes : Playwright et tests contre Supabase reel.)
@@ -1838,7 +1850,7 @@ n'a ete supprimee ; la stack est inchangee.
 ----------
 - Ajoutes : tests/menu/menu-filters.test.ts (10 tests) et
   tests/i18n/client.test.ts (6 tests).
-- npm run lint : reussi ; npm test : 26 fichiers, 204 tests verts ;
+- npm run lint : reussi ; npm test : 26 fichiers, 206 tests verts ;
   npm run build : reussi.
 
 21.4 Documents de suivi
@@ -1854,3 +1866,34 @@ n'a ete supprimee ; la stack est inchangee.
  FINAL_REPORT.md, migrations SQL dans supabase/migrations/, maquettes
  dans docs/design/.
 ================================================================================
+
+
+22. MISE A JOUR DU 2026-12-25 : LOGIQUE ET DESIGN
+================================================
+22.1 Corrections de logique
+- Addition : les commandes annulees etaient additionnees par _bill_payload,
+  _bill_split, record_table_payment et close_table_session (le client payait
+  des plats annules et la table ne pouvait pas etre fermee). Corrige par la
+  migration 20261225000000_bill_excludes_cancelled.sql.
+- Double envoi : POST /api/orders accepte requestId (uuid, optionnel) et
+  appelle create_order_once (migration 20261225000100_order_idempotency.sql).
+  Sans cette migration (PGRST202), repli automatique sur create_order.
+- Fiche plat : le bouton "Ajouter" ajoute reellement la quantite choisie.
+- Temps d'attente : lib/orders/eta.ts, decompte depuis l'envoi.
+- Recherche : lib/menu/dietary.ts normalizeSearch (accents, oe, lettres arabes
+  equivalentes, mots dans le desordre).
+- Appels de table : un appel envoye se deverrouille apres 2 minutes ; la base
+  renvoie l'appel existant s'il est encore ouvert.
+- Alertes staff : activer le son ne coupe plus l'abonnement temps reel.
+
+22.2 Interface
+- Client : en-tete, appels en acces direct, recherche et categories fixes au
+  defilement, filtres repliables, addition repliee, barre panier.
+- Cuisine : trois colonnes (Nouveau / En preparation / Pret) et resume "Reste a
+  preparer" (lib/orders/production.ts).
+- Service : demandes et commandes a servir avant les outils.
+- Accueil : nouvelle page de presentation.
+
+22.3 Tests ajoutes
+- tests/orders/eta.test.ts, tests/orders/production.test.ts,
+  tests/menu/search.test.ts, et les renvois dans create-order-errors.test.ts.

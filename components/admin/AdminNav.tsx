@@ -17,6 +17,7 @@ const LINKS = [
 const SPACES = [
   { href: "/staff/cuisine", label: "Cuisine" },
   { href: "/staff/serveur", label: "Service" },
+  { href: "/staff/serveur/addition", label: "Caisse" },
 ];
 
 export function AdminNav() {
@@ -53,7 +54,12 @@ export function AdminNav() {
         ))}
         <span aria-hidden="true" className="mx-1 h-6 w-px self-center bg-cream-200" />
         {SPACES.map((link) => (
-          <Link key={link.href} href={link.href} className={desktopClass(link.href)}>
+          <Link
+            key={link.href}
+            href={link.href}
+            aria-current={pathname.startsWith(link.href) ? "page" : undefined}
+            className={desktopClass(link.href)}
+          >
             {link.label}
           </Link>
         ))}
@@ -74,7 +80,12 @@ export function AdminNav() {
           </Link>
         ))}
         {SPACES.map((link) => (
-          <Link key={link.href} href={link.href} className={mobileClass(link.href)}>
+          <Link
+            key={link.href}
+            href={link.href}
+            aria-current={pathname.startsWith(link.href) ? "page" : undefined}
+            className={mobileClass(link.href)}
+          >
             {link.label}
           </Link>
         ))}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { groupOrdersByTable, formatMoney } from "@/lib/orders/group";
+import { ordersByStatus, productionSummary } from "@/lib/orders/production";
 import { nextStatus } from "@/lib/orders/transitions";
 import { useRealtimeOrders } from "@/lib/hooks/useRealtimeOrders";
 import { canMarkItemsReady, canSetOrderStatus } from "@/lib/auth/permissions";
@@ -11,19 +11,42 @@ import {
 } from "@/app/staff/actions";
 import type { FloorTableView } from "@/lib/services/floor";
 import type {
+  ActiveOrderStatus,
   ActiveOrderView,
   OrderLineView,
   OrderStatus,
   StaffRole,
 } from "@/types/app";
 
-const STATUS_LABEL: Record<OrderStatus, string> = {
-  new: "Nouvelle",
-  preparing: "En préparation",
-  ready: "Prête",
-  served: "Servie",
-  cancelled: "Annulée",
-};
+const COLUMNS: Array<{
+  status: ActiveOrderStatus;
+  title: string;
+  empty: string;
+  dot: string;
+  edge: string;
+}> = [
+  {
+    status: "new",
+    title: "Nouveau",
+    empty: "Aucune nouvelle commande.",
+    dot: "bg-red-500",
+    edge: "border-t-red-500",
+  },
+  {
+    status: "preparing",
+    title: "En préparation",
+    empty: "Rien sur le feu.",
+    dot: "bg-amber-500",
+    edge: "border-t-amber-500",
+  },
+  {
+    status: "ready",
+    title: "Prêt",
+    empty: "Aucun plat à emporter.",
+    dot: "bg-emerald-500",
+    edge: "border-t-emerald-500",
+  },
+];
 
 const NEXT_LABEL: Record<OrderStatus, string> = {
   new: "Commencer",
@@ -31,14 +54,6 @@ const NEXT_LABEL: Record<OrderStatus, string> = {
   ready: "Marquer servie",
   served: "Servie",
   cancelled: "Annulée",
-};
-
-const STATUS_STYLE: Record<OrderStatus, string> = {
-  new: "border-l-4 border-l-red-500",
-  preparing: "border-l-4 border-l-amber-500",
-  ready: "border-l-4 border-l-emerald-500",
-  served: "border-l-4 border-l-stone-300",
-  cancelled: "border-l-4 border-l-stone-400",
 };
 
 function waitingLabel(createdAt: string, now: number): string {
@@ -83,12 +98,10 @@ export function KitchenBoard({
     return () => clearInterval(timer);
   }, []);
 
-  // Oldest orders first so the kitchen always sees the most urgent ticket on top.
-  const sortedOrders = [...orders].sort(
-    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-  );
-  const groups = groupOrdersByTable(sortedOrders);
+  const columns = ordersByStatus(orders);
+  const production = productionSummary(orders);
   const activeCount = orders.length;
+  const tableCount = new Set(orders.map((order) => order.tableId)).size;
   const servedToday = todayFloor
     .flatMap((table) =>
       table.orders
@@ -145,8 +158,8 @@ export function KitchenBoard({
           </h2>
           <p className="text-sm text-stone-500">
             {activeCount} commande{activeCount > 1 ? "s" : ""} active
-            {activeCount > 1 ? "s" : ""} · {groups.length} table
-            {groups.length > 1 ? "s" : ""}
+            {activeCount > 1 ? "s" : ""} · {tableCount} table
+            {tableCount > 1 ? "s" : ""}
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -173,14 +186,6 @@ export function KitchenBoard({
           >
             Rafraîchir
           </button>
-          {role === "admin" && (
-            <a
-              href="/admin"
-              className="inline-flex min-h-11 items-center rounded-lg border border-stone-300 px-3 font-semibold hover:bg-stone-100"
-            >
-              Admin
-            </a>
-          )}
         </div>
       </header>
 
@@ -190,114 +195,137 @@ export function KitchenBoard({
         </p>
       )}
 
-      {groups.length === 0 ? (
-        <p className="mt-3 text-sm text-stone-500">
-          Aucune commande active. Les nouvelles commandes arrivent ici automatiquement.
-        </p>
-      ) : (
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {groups.map((group) => (
-            <section
-              key={group.tableId}
-              className="tawla-card p-4 animate-fade-up"
-            >
-              <header className="flex items-baseline justify-between border-b border-stone-100 pb-2">
-                <h2 className="text-xl font-bold">Table {group.tableNumber}</h2>
-                <span className="text-xs text-stone-500">{formatMoney(group.total)}</span>
-              </header>
+      {production.length > 0 && (
+        <section aria-labelledby="production-heading" className="mt-4 rounded-2xl bg-ink p-4 text-white">
+          <h3 id="production-heading" className="text-sm font-semibold text-brand-200">
+            Reste à préparer, toutes tables confondues
+          </h3>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {production.map((line) => (
+              <li key={line.name} className="rounded-xl bg-white/10 px-3 py-2">
+                <span className="text-lg font-bold">{line.quantity}×</span>{" "}
+                <span className="font-semibold">{line.name}</span>
+                <span className="ms-2 text-xs text-stone-300">
+                  T{line.tables.join(", T")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-              <div className="mt-3 space-y-3">
-                {group.orders.map((order) => {
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
+        {COLUMNS.map((column) => (
+          <section
+            key={column.status}
+            aria-labelledby={`column-${column.status}`}
+            className="rounded-2xl bg-cream-100 p-3"
+          >
+            <h3
+              id={`column-${column.status}`}
+              className="flex items-center gap-2 px-1 pb-2 font-bold"
+            >
+              <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${column.dot}`} />
+              {column.title}
+              <span className="ms-auto rounded-full bg-white px-2.5 py-0.5 text-sm">
+                {columns[column.status].length}
+              </span>
+            </h3>
+
+            {columns[column.status].length === 0 ? (
+              <p className="px-1 pb-1 text-sm text-stone-500">{column.empty}</p>
+            ) : (
+              <div className="space-y-3">
+                {columns[column.status].map((order) => {
                   const next = nextStatus(order.status);
                   const canAdvance = next !== null && canSetOrderStatus(role, next);
+                  const minutes = waitMinutes(order.createdAt, now);
+                  const late = minutes >= waitLateMinutes && order.status !== "ready";
+                  const allTicked = order.items.length > 0 && order.items.every((line) => line.ready);
                   return (
                     <article
                       key={order.id}
-                      className={`rounded-lg bg-stone-50 p-3 ${STATUS_STYLE[order.status]}`}
+                      className={`rounded-xl border-t-4 bg-white p-3 shadow-card animate-fade-up ${column.edge}`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <p className="font-semibold">{order.personName}</p>
-                        <div className="flex items-center gap-2 text-[11px] text-ink-soft">
-                          <span className="rounded-md bg-white px-1.5 py-0.5 font-semibold">
-                            {STATUS_LABEL[order.status]}
-                          </span>
-                          <span
-                            className={waitTone(
-                              waitMinutes(order.createdAt, now),
-                              waitWarnMinutes,
-                              waitLateMinutes,
-                            )}
-                          >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xl font-bold leading-tight">Table {order.tableNumber}</p>
+                          <p className="truncate text-sm text-ink-soft">
+                            {order.personName}
+                            {order.code && ` · ${order.code}`}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-end">
+                          <p className={`text-sm ${waitTone(minutes, waitWarnMinutes, waitLateMinutes)}`}>
                             {waitingLabel(order.createdAt, now)}
-                          </span>
-                          {waitMinutes(order.createdAt, now) >= waitLateMinutes &&
-                            order.status !== "ready" && (
-                              <span className="tawla-chip bg-red-100 text-red-800 animate-pulse-soft">
-                                En retard
-                              </span>
-                            )}
+                          </p>
+                          {late && (
+                            <span className="tawla-chip bg-red-100 text-red-800 animate-pulse-soft">
+                              En retard
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      <ul className="mt-2 space-y-1 text-sm">
+                      {order.note && (
+                        <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900">
+                          Note : {order.note}
+                        </p>
+                      )}
+
+                      <ul className="mt-2 divide-y divide-cream-200">
                         {order.items.map((line) => {
-                          const itemLocked = isPending || order.status === "ready" || !mayTickItems;
+                          const locked = isPending || order.status === "ready" || !mayTickItems;
                           return (
-                            <li key={line.id} className="flex items-center justify-between gap-2">
-                              <span className={line.ready ? "text-stone-400 line-through" : ""}>
-                                <strong>{line.quantity}×</strong> {line.name}
-                              </span>
-                              <span className="flex items-center gap-2">
-                                <span className="text-stone-500">
-                                  {formatMoney(line.unitPrice * line.quantity)}
+                            <li key={line.id}>
+                              <button
+                                type="button"
+                                onClick={() => toggleItemReady(line)}
+                                disabled={locked || pendingItemId === line.id}
+                                aria-pressed={line.ready}
+                                className="flex min-h-11 w-full items-center gap-3 py-1.5 text-start disabled:cursor-default"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-bold ${
+                                    line.ready
+                                      ? "border-emerald-600 bg-emerald-600 text-white"
+                                      : "border-stone-300 text-transparent"
+                                  }`}
+                                >
+                                  ✓
                                 </span>
-                                {mayTickItems && (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleItemReady(line)}
-                                    disabled={itemLocked || pendingItemId === line.id}
-                                    aria-pressed={line.ready}
-                                    className={`rounded px-1.5 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
-                                      line.ready
-                                        ? "bg-emerald-600 text-white"
-                                        : "border border-stone-300 text-stone-600 hover:bg-stone-100"
-                                    }`}
-                                  >
-                                    {line.ready ? "✓ Prête" : "Prête ?"}
-                                  </button>
-                                )}
-                              </span>
+                                <span className={line.ready ? "text-stone-500 line-through" : ""}>
+                                  <strong>{line.quantity}×</strong> {line.name}
+                                </span>
+                              </button>
                             </li>
                           );
                         })}
                       </ul>
 
-                      {order.note && (
-                        <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">
-                          Note : {order.note}
-                        </p>
+                      {next && canAdvance && (
+                        <button
+                          type="button"
+                          onClick={() => changeStatus(order, next)}
+                          disabled={isPending || pendingId === order.id}
+                          className={`tawla-btn mt-3 min-h-12 w-full ${
+                            allTicked && order.status === "preparing"
+                              ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                              : "tawla-btn-primary"
+                          }`}
+                        >
+                          {pendingId === order.id ? "Traitement…" : NEXT_LABEL[order.status]}
+                        </button>
                       )}
-
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {next && canAdvance && (
-                          <button
-                            type="button"
-                            onClick={() => changeStatus(order, next)}
-                            disabled={isPending || pendingId === order.id}
-                            className="tawla-btn tawla-btn-primary min-h-12 flex-1 px-4 text-sm"
-                          >
-                            {pendingId === order.id ? "Traitement…" : NEXT_LABEL[order.status]}
-                          </button>
-                        )}
-                      </div>
                     </article>
                   );
                 })}
               </div>
-            </section>
-          ))}
-        </div>
-      )}
+            )}
+          </section>
+        ))}
+      </div>
 
       {servedToday.length > 0 && (
         <details className="tawla-card mt-6 p-4">

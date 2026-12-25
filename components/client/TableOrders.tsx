@@ -14,10 +14,10 @@ interface Copy {
 
 const COPY: Record<Language, Copy> = {
   fr: {
-    title: "Ma table",
-    hint: "Ce que la table a commandé. Rafraîchi automatiquement.",
-    empty: "Aucune commande active pour cette table.",
-    total: "Total de la table",
+    title: "Mes commandes",
+    hint: "Vos commandes sur cette table. Rafraîchi automatiquement.",
+    empty: "Aucune commande active pour vous.",
+    total: "Votre total",
     forTable: "partagé",
     status: {
       new: "Reçue",
@@ -26,10 +26,10 @@ const COPY: Record<Language, Copy> = {
     },
   },
   ar: {
-    title: "طاولتي",
-    hint: "ما طلبته الطاولة. يُحدَّث تلقائياً.",
-    empty: "لا يوجد طلب نشط لهذه الطاولة.",
-    total: "مجموع الطاولة",
+    title: "طلباتي",
+    hint: "طلباتك على هذه الطاولة. يُحدَّث تلقائياً.",
+    empty: "لا يوجد طلب نشط لك.",
+    total: "مجموعك",
     forTable: "مشترك",
     status: {
       new: "مستلم",
@@ -38,10 +38,10 @@ const COPY: Record<Language, Copy> = {
     },
   },
   en: {
-    title: "My table",
-    hint: "What the table ordered. Refreshed automatically.",
-    empty: "No active order for this table.",
-    total: "Table total",
+    title: "My orders",
+    hint: "Your orders at this table. Refreshed automatically.",
+    empty: "No active order for you.",
+    total: "Your total",
     forTable: "shared",
     status: {
       new: "Received",
@@ -50,6 +50,32 @@ const COPY: Record<Language, Copy> = {
     },
   },
 };
+
+const orderKey = (token: string) => `tawla:order:${token}`;
+const ordersKey = (token: string) => `tawla:orders:${token}`;
+
+/** Order ids placed by this browser for this table, newest first. */
+function readOwnOrderIds(token: string): string[] {
+  try {
+    const ids: string[] = [];
+    const single = window.localStorage.getItem(orderKey(token));
+    if (single) ids.push(single);
+
+    const raw = window.localStorage.getItem(ordersKey(token));
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const value of parsed) {
+          if (typeof value === "string" && !ids.includes(value)) ids.push(value);
+        }
+      }
+    }
+
+    return ids.slice(0, 20);
+  } catch {
+    return [];
+  }
+}
 
 function money(value: number, currency: string): string {
   return `${value.toFixed(2)} ${currency}`;
@@ -62,9 +88,9 @@ interface TableOrdersProps {
 }
 
 /**
- * Shared table view. The endpoint only accepts the table token, so this phone
- * can never list another table's orders. Names are plain text: React escapes
- * them, so a first name cannot inject markup.
+ * Personal view: this phone only asks for the order ids it placed itself, and
+ * the server returns no other guest's order. Names are plain text: React
+ * escapes them, so a first name cannot inject markup.
  */
 export function TableOrders({ token, language, currency = "TND" }: TableOrdersProps) {
   const copy = COPY[language];
@@ -77,10 +103,17 @@ export function TableOrders({ token, language, currency = "TND" }: TableOrdersPr
 
     async function load() {
       try {
+        const orderIds = readOwnOrderIds(token);
+        if (orderIds.length === 0) {
+          setView(null);
+          setFailed(false);
+          return;
+        }
+
         const response = await fetch("/api/table/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json", "Accept-Language": language },
-          body: JSON.stringify({ token }),
+          body: JSON.stringify({ token, orderIds }),
           cache: "no-store",
         });
 

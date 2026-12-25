@@ -52,6 +52,7 @@ export default async function BillingPage() {
         role={session.role}
         email={session.user.email ?? null}
         currentSpace="service"
+        currentPath="/staff/serveur/addition"
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

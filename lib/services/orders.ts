@@ -26,7 +26,10 @@ import {
   mapSubmitOrderRatingError,
 } from "@/lib/errors/map-supabase";
 import { assertTransition } from "@/lib/orders/transitions";
-import { logServerError } from "@/lib/logger";
+import { logServerError, logServerWarning } from "@/lib/logger";
+
+/** PostgREST: no function matches the given name and arguments. */
+const FUNCTION_NOT_FOUND = "PGRST202";
 
 const ACTIVE_STATUSES = ["new", "preparing", "ready"] as const;
 
@@ -102,7 +105,7 @@ export async function createOrder(
   supabase: SupabaseClient<Database>,
   input: CreateOrderInput,
 ): Promise<string> {
-  const { data, error } = await supabase.rpc("create_order", {
+  const args = {
     p_token: input.token,
     p_person: input.person,
     p_items: input.items.map((item) => ({
@@ -112,7 +115,19 @@ export async function createOrder(
     })),
     // The generated type declares p_note as string; create_order normalizes "" to null.
     p_note: input.note ?? "",
-  });
+  };
+
+  let result = input.requestId
+    ? await supabase.rpc("create_order_once", { ...args, p_request_id: input.requestId })
+    : await supabase.rpc("create_order", args);
+
+  // Migration 20261225000100 not applied yet: ordering must keep working.
+  if (input.requestId && result.error?.code === FUNCTION_NOT_FOUND) {
+    logServerWarning("orders.createOrder", "create_order_once is missing: retries may duplicate");
+    result = await supabase.rpc("create_order", args);
+  }
+
+  const { data, error } = result;
 
   if (error) {
     throw mapCreateOrderError(error.message);
@@ -456,12 +471,14 @@ export async function updateStaffOrder(
 }
 
 /**
- * Shared table view: only the active orders of the token's own table are
- * returned by table_orders(), so a QR code cannot read another table.
+ * Guest view of the token's table. With orderIds, only those active orders
+ * (the caller's own) are returned and the total is recomputed; without it,
+ * every active order of the table is returned (table_orders SQL function).
  */
 export async function getTableOrders(
   supabase: SupabaseClient<Database>,
   token: string,
+  orderIds?: readonly string[],
 ): Promise<TableOrdersView> {
   const { data, error } = await supabase.rpc("table_orders", { p_token: token });
 
@@ -509,9 +526,18 @@ export async function getTableOrders(
     ];
   });
 
+  const filtered =
+    orderIds === undefined ? orders : orders.filter((order) => orderIds.includes(order.id));
+  const total =
+    orderIds === undefined
+      ? typeof payload.total === "number"
+        ? payload.total
+        : 0
+      : filtered.reduce((sum, order) => sum + order.total, 0);
+
   return {
     tableNumber: typeof payload.tableNumber === "number" ? payload.tableNumber : 0,
-    orders,
-    total: typeof payload.total === "number" ? payload.total : 0,
+    orders: filtered,
+    total,
   };
 }

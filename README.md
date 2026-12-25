@@ -39,6 +39,10 @@ jamais à l'autorisation. Le détail exhaustif des droits se trouve dans
 3. **Panier & envoi** — vérification des lignes, note optionnelle, total, envoi en cuisine.
 4. **Suivi & Ma table** — code court, statut en direct, temps estimé, partage des plats de la table.
 
+## Vidéo de présentation
+
+[`docs/video/tawla-presentation.mp4`](docs/video/tawla-presentation.mp4) : 85 secondes en tunisien (texte à l'écran et musique ; versions racontées : [voix d'homme](docs/video/tawla-presentation-voix-homme.mp4), [voix de femme](docs/video/tawla-presentation-voix-femme.mp4)) : le problème, l'idée, puis le parcours réel de l'application.
+
 ## Captures d'écran
 
 Les images ci-dessous sont générées à partir des maquettes de référence de `docs/design/`
@@ -162,7 +166,7 @@ npm start
 
 ### Appliquer les migrations SQL (ajouts uniquement)
 
-Onze fichiers sont fournis, dans cet ordre.
+Treize fichiers sont fournis, dans cet ordre.
 
 1. `20261205000000_baseline_schema.sql` : crée les 8 tables, contraintes, index, RLS, les fonctions `create_order` / `order_status` / `get_table_by_token` / `is_staff` / `is_admin`, le trigger de transitions, la publication Realtime `orders` et une ligne `restaurants` par défaut. **Idempotent** : ne supprime aucune table existante.
 2. `20261205000100_order_status_timestamps.sql` : ajoute le trigger qui remplit `ready_at` / `served_at` (colonnes déjà présentes dans le schéma de base), nécessaires au temps moyen de préparation.
@@ -175,6 +179,8 @@ Onze fichiers sont fournis, dans cet ordre.
 9. `20261209000000_phase_b_tables_payments.sql` : sessions de table, paiements, additions séparées, fidélité hachée, purge de rétention.
 10. `20261210000000_dietary_tags.sql` : allergènes/régimes (`dietary_tags`, `menu_item_tags`), RLS publique en lecture et admin en écriture, 11 tags de référence.
 11. `20261210000100_staff_tools.sql` : seuils d'attente configurables, rupture en un geste, option « table active » (trigger sur `orders`), RPC `set_menu_item_available` / `set_table_active`, Realtime sur `menu_items`.
+12. `20261225000000_bill_excludes_cancelled.sql` : **correctif** : les commandes annulées ne comptent plus dans l'addition, les partages, les encaissements et la fermeture de table.
+13. `20261225000100_order_idempotency.sql` : table `order_requests` et RPC `create_order_once` : un renvoi après coupure réseau retourne la commande déjà créée au lieu d'en créer une deuxième.
 
 ```bash
 npx supabase login
@@ -184,7 +190,7 @@ npx supabase db push --remote
 
 > CLI Supabase v3 cible le stack local par défaut : `--remote` est obligatoire pour le projet lié.
 
-Alternative sans CLI : exécuter les onze fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
+Alternative sans CLI : exécuter les treize fichiers dans le **SQL Editor** du dashboard Supabase (dans l'ordre).
 
 ### Créer un compte personnel
 
@@ -237,13 +243,13 @@ La clé secrète contourne les RLS : elle n'est lue que dans `lib/supabase/servi
 - **Récapitulatif avant envoi** : le panier s'ouvre sur un écran de vérification (« Modifier » bien visible, total, prénom, note, option « Pour la table » par ligne). Rien n'est envoyé avant le bouton final.
 - **Confirmation** : après envoi, le code court de la commande (séquence `A-01`, `A-02`…) remplace l'UUID illisible, avec le récapitulatif.
 - **Annulation par le client** : `POST /api/orders/[id]/cancel` appelle `cancel_my_order(p_token, p_order_id)`, qui vérifie que la commande appartient bien à la table du jeton et qu'elle est encore `new`. Sinon : 404 `ORDER_NOT_FOUND` (même réponse pour une autre table) ou 409 `ORDER_NOT_CANCELLABLE`.
-- **Suivi en direct** : polling de 5 s (aucune liste d'autres tables n'est exposée), étapes numérotées avec **texte + couleur**, estimation `estimated_wait_minutes()` (moyenne réelle sur 14 jours, repli sur `restaurants.default_wait_minutes`), vibration + annonce `aria-live` quand la commande passe à `ready`.
-- **Panier persistant** : panier, prénom, note et option partagée sont conservés dans `localStorage` ; après une coupure réseau, « Réessayer » renvoie la même commande sans la perdre.
-- **« Ma table »** : `POST /api/table/orders` appelle `table_orders(p_token)` et ne renvoie que les commandes actives de la table du jeton (prénom, plats, statut, total par personne et total de table).
+- **Suivi en direct** : polling de 5 s (aucune liste d'autres tables n'est exposée), étapes numérotées avec **texte + couleur**, estimation `estimated_wait_minutes()` (moyenne réelle sur 14 jours, repli sur `restaurants.default_wait_minutes`), décomptée depuis l'envoi et masquée dès que la commande est prête, vibration + annonce `aria-live` quand la commande passe à `ready`.
+- **Panier persistant** : panier, prénom, note et option partagée sont conservés dans `localStorage` ; après une coupure réseau, « Réessayer » renvoie la même commande sans la perdre ni la doubler (`requestId` + `create_order_once`, repli sur `create_order` si la migration 13 n'est pas appliquée).
+- **« Mes commandes »** : `POST /api/table/orders` appelle `table_orders(p_token)` puis ne renvoie que les commandes actives du client courant (identifiants stockés sur son téléphone, `orderIds`), avec son total. Les commandes des autres clients de la table ne sont pas affichées.
 - **Photos** : trois tailles WebP générées côté serveur (320/640/1280 px), placeholder flou de 24 px en data URI, affichage 4:3, `srcset`/`sizes`, `loading="lazy"`, `alt` = nom traduit du plat ; sans photo, dégradé avec l'initiale.
 - **Allergènes et régimes (C1)** : pastilles « Contient » (ambre) et « Convient » (vert), filtres par allergène qui masquent les plats concernés, avertissement « Demandez au personnel en cas d'allergie sévère ». Les tags viennent de `dietary_tags` / `menu_item_tags`.
 - **Langues (C2)** : chaînes client centralisées dans `lib/i18n/client.ts` (fr/ar/en, repli français), sélecteur visible, choix mémorisé par cookie `tawla_lang`, RTL complet en arabe.
-- **Mode simple et aide (B5)** : bouton « Mode simple » (texte agrandi, boutons ≥ 48 px), guide en 3 étapes à la première visite, bouton « Besoin d'aide ? » qui crée une demande serveur. Lien « Menu papier » vers une page imprimable A4 avec le même QR code (`/t/[token]/menu-papier`).
+- **Mode simple et aide (B5)** : bouton « Mode simple » (texte agrandi, boutons ≥ 48 px), guide en 3 étapes à la première visite, trois boutons d'appel en haut de l'écran. Lien « Menu papier » vers une page imprimable A4 avec le même QR code (`/t/[token]/menu-papier`).
 - **Rupture en direct** : le client écoute `menu_items` en Realtime ; un plat passé en rupture par le personnel disparaît du panier et devient non commandable sans rechargement.
 - `POST /api/orders/[id]/rating` accepte `{ rating: 1–5, comment?: ≤ 300 }` uniquement quand la commande est `served`, une seule fois. La RPC `submit_order_rating` vérifie le statut et l'unicité ; la table n'est jamais accessible en écriture directe. Limite : 10 tentatives/minute/IP.
 - `POST /api/service-requests` accepte uniquement `{ token, type: waiter | bill | water | other, paymentMethod?: cash | card }` (aucun `table_id`, statut ni horodatage). Le mode de paiement n'est accepté que pour `bill`. La RPC `request_service` valide le jeton, renvoie la demande déjà ouverte du même type (idempotent, pas de doublon) et applique 5 demandes / 10 minutes / table. Limite HTTP : 10 tentatives/minute/IP.
@@ -392,7 +398,7 @@ Attendu : refus (401/403 ou policy violation).
 19. Quand la cuisine marque la commande prête → vibration (téléphone) + bandeau « Votre commande est prête ».
 20. Demander l'addition en choisissant « Carte » → le panneau personnel affiche « Addition (carte) ».
 21. Activer « Mode simple » → texte et boutons agrandis, guide en 3 étapes à la première visite, préférence conservée après rechargement.
-22. Toucher « Besoin d'aide ? » → un serveur arrive (demande visible dans le panneau personnel), le bouton affiche « Un serveur arrive ».
+22. Toucher « Appeler le serveur » → la demande apparaît dans le panneau personnel, le bouton affiche « Demande envoyée ».
 23. Ouvrir « Menu papier » → page imprimable A4 avec les plats, prix, allergènes et le QR de la table ; l'impression masque le bouton.
 24. Choisir « Sans gluten » dans les filtres → les plats marqués gluten disparaissent ; vider le filtre les fait revenir.
 25. Changer la langue puis rouvrir le QR sans paramètre → la langue choisie est conservée (cookie).

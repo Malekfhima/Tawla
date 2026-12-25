@@ -54,12 +54,29 @@ export function filterCategoriesByAllergens(
     .filter((category) => category.items.length > 0);
 }
 
+/**
+ * Folds a text for searching: "cafe" finds "Café", "oeuf" finds "Œuf" and the
+ * Arabic letter variants people type interchangeably (أ/ا, ة/ه, ى/ي) match.
+ */
+export function normalizeSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export interface MenuFilterOptions {
   /** Dishes containing any of these allergens are hidden. */
   excludedAllergens?: ReadonlySet<string>;
   /** When set, dishes must carry every selected diet tag. */
   requiredDiets?: ReadonlySet<string>;
-  /** Case-insensitive search in the localized dish name and description. */
+  /** Accent-insensitive search: every word must appear in the name or description. */
   search?: string;
 }
 
@@ -73,9 +90,9 @@ export function filterMenuCategories(
 ): MenuCategoryView[] {
   const excluded = options.excludedAllergens ?? new Set<string>();
   const diets = options.requiredDiets ?? new Set<string>();
-  const query = (options.search ?? "").trim().toLocaleLowerCase();
+  const terms = normalizeSearch(options.search ?? "").split(" ").filter(Boolean);
 
-  if (excluded.size === 0 && diets.size === 0 && query === "") return categories;
+  if (excluded.size === 0 && diets.size === 0 && terms.length === 0) return categories;
 
   return categories
     .map((category) => ({
@@ -94,10 +111,9 @@ export function filterMenuCategories(
           if (!hasDiet) return false;
         }
 
-        if (query !== "") {
-          const haystack =
-            `${item.name} ${item.description ?? ""}`.toLocaleLowerCase();
-          if (!haystack.includes(query)) return false;
+        if (terms.length > 0) {
+          const haystack = normalizeSearch(`${item.name} ${item.description ?? ""}`);
+          if (!terms.every((term) => haystack.includes(term))) return false;
         }
 
         return true;

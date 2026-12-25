@@ -3,6 +3,7 @@ import { logoutAction } from "@/app/staff/login/actions";
 import {
   SPACE_LABEL,
   canAccessSpace,
+  canHandlePayments,
   type StaffSpace,
 } from "@/lib/auth/permissions";
 import type { StaffRole } from "@/types/app";
@@ -18,10 +19,17 @@ interface StaffHeaderProps {
   role: StaffRole;
   email: string | null;
   currentSpace: StaffSpace;
+  currentPath?: string;
 }
 
 /** Shared header for the operational spaces (kitchen, service). */
-export function StaffHeader({ title, role, email, currentSpace }: StaffHeaderProps) {
+export function StaffHeader({
+  title,
+  role,
+  email,
+  currentSpace,
+  currentPath,
+}: StaffHeaderProps) {
   const spaces: Array<{ space: StaffSpace; href: string }> = [
     { space: "kitchen", href: "/staff/cuisine" },
     { space: "service", href: "/staff/serveur" },
@@ -66,6 +74,19 @@ export function StaffHeader({ title, role, email, currentSpace }: StaffHeaderPro
               {SPACE_LABEL[space]}
             </Link>
           ) : null,
+        )}
+        {canHandlePayments(role) && (
+          <Link
+            href="/staff/serveur/addition"
+            aria-current={
+              currentPath === "/staff/serveur/addition" ? "page" : undefined
+            }
+            className={`${NAV_BASE} ${
+              currentPath === "/staff/serveur/addition" ? NAV_ACTIVE : NAV_IDLE
+            }`}
+          >
+            Caisse
+          </Link>
         )}
         {role === "admin" && (
           <Link href="/admin" className={`${NAV_BASE} ${NAV_IDLE}`}>

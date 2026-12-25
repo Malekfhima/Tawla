@@ -160,6 +160,56 @@ describe("getTableOrders", () => {
     expect(view.orders[0]?.items[0]?.shared).toBe(true);
   });
 
+  it("returns only the caller's orders and recomputes the total", async () => {
+    const { client } = rpcClient(null, {
+      tableNumber: 4,
+      total: 21.5,
+      orders: [
+        {
+          id: ORDER_ID,
+          personName: "Amira",
+          status: "preparing",
+          total: 12,
+          items: [{ name: "Café", quantity: 2, ready: false, shared: false }],
+        },
+        {
+          id: "c5f1c2d4-0000-4000-8000-000000000003",
+          personName: "Sam",
+          status: "new",
+          total: 9.5,
+          items: [{ name: "Thé", quantity: 1, ready: false, shared: false }],
+        },
+      ],
+    });
+
+    const view = await getTableOrders(client, TOKEN, [ORDER_ID, "c5f1c2d4-0000-4000-8000-0000000000ff"]);
+
+    expect(view.orders).toHaveLength(1);
+    expect(view.orders[0]?.id).toBe(ORDER_ID);
+    expect(view.total).toBe(12);
+  });
+
+  it("returns no order when the caller has none on this table", async () => {
+    const { client } = rpcClient(null, {
+      tableNumber: 4,
+      total: 21.5,
+      orders: [
+        {
+          id: ORDER_ID,
+          personName: "Amira",
+          status: "preparing",
+          total: 12,
+          items: [],
+        },
+      ],
+    });
+
+    const view = await getTableOrders(client, TOKEN, []);
+
+    expect(view.orders).toEqual([]);
+    expect(view.total).toBe(0);
+  });
+
   it("rejects a forged token without leaking anything", async () => {
     const { client } = rpcClient("invalid_table");
 

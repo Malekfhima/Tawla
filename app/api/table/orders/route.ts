@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getTableOrders } from "@/lib/services/orders";
-import { tokenSchema } from "@/lib/validators/order";
+import { tableOrdersQuerySchema } from "@/lib/validators/order";
 import { AppError } from "@/lib/errors/app-error";
 import { getRequestLanguage, jsonError, jsonOk } from "@/lib/http";
 import { createRateLimiter } from "@/lib/rate-limit";
@@ -16,8 +16,9 @@ function clientIp(request: Request): string {
 }
 
 /**
- * "My table" view. The token alone decides which table is read: there is no
- * table id in the request, so one QR code cannot list another table's orders.
+ * "My orders" view. The token decides which table is read and orderIds lists
+ * the caller's own orders (stored on their phone): the server returns no
+ * other guest's order, and a QR code cannot list another table's orders.
  */
 export async function POST(request: Request): Promise<Response> {
   const language = getRequestLanguage(request);
@@ -38,16 +39,14 @@ export async function POST(request: Request): Promise<Response> {
       throw new AppError("INVALID_INPUT", { internalMessage: "Malformed JSON body" });
     }
 
-    const token = tokenSchema.safeParse(
-      typeof body === "object" && body !== null ? (body as { token?: unknown }).token : undefined,
-    );
+    const query = tableOrdersQuerySchema.safeParse(body);
 
-    if (!token.success) {
-      throw new AppError("INVALID_TABLE", { internalMessage: "Invalid table token" });
+    if (!query.success) {
+      throw new AppError("INVALID_TABLE", { internalMessage: "Invalid table orders query" });
     }
 
     const supabase = await createClient();
-    const view = await getTableOrders(supabase, token.data);
+    const view = await getTableOrders(supabase, query.data.token, query.data.orderIds);
 
     return jsonOk(view);
   } catch (error) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Language, PaymentMethod, ServiceRequestType } from "@/types/app";
 
 interface Copy {
@@ -82,6 +82,12 @@ const ICONS: Record<ServiceRequestType, string> = {
   other: "💬",
 };
 
+/**
+ * A sent request unlocks after this delay so the guest can call again. If the
+ * first call is still open, Postgres returns it instead of adding a duplicate.
+ */
+const RESEND_AFTER_MS = 120_000;
+
 type ButtonState = "idle" | "sending" | "sent";
 
 interface ServiceRequestButtonsProps {
@@ -101,6 +107,22 @@ export function ServiceRequestButtons({ token, language }: ServiceRequestButtons
   const [choosingPayment, setChoosingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const timersRef = useRef<Partial<Record<ServiceRequestType, ReturnType<typeof setTimeout>>>>({});
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of Object.values(timers)) clearTimeout(timer);
+    };
+  }, []);
+
+  function unlockLater(type: ServiceRequestType): void {
+    clearTimeout(timersRef.current[type]);
+    timersRef.current[type] = setTimeout(() => {
+      setStates((current) => (current[type] === "sent" ? { ...current, [type]: "idle" } : current));
+    }, RESEND_AFTER_MS);
+  }
 
   async function send(type: ServiceRequestType, paymentMethod?: PaymentMethod): Promise<void> {
     if (states[type] === "sending" || states[type] === "sent") return;
@@ -128,6 +150,7 @@ export function ServiceRequestButtons({ token, language }: ServiceRequestButtons
       if (response.ok && data?.id) {
         setStates((current) => ({ ...current, [type]: "sent" }));
         setRequestIds((current) => ({ ...current, [type]: data.id as string }));
+        unlockLater(type);
         return;
       }
 
@@ -171,14 +194,13 @@ export function ServiceRequestButtons({ token, language }: ServiceRequestButtons
   return (
     <section
       aria-labelledby="service-request-title"
-      className="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm"
+      className="tawla-card relative -mt-9 p-3"
     >
-      <h2 id="service-request-title" className="text-sm font-bold">
+      <h2 id="service-request-title" className="sr-only">
         {copy.title}
       </h2>
-      <p className="mt-0.5 text-xs text-stone-500">{copy.hint}</p>
 
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2">
         {BUTTONS.map((type) => {
           const state = states[type] ?? "idle";
           return (
@@ -195,13 +217,13 @@ export function ServiceRequestButtons({ token, language }: ServiceRequestButtons
               }}
               disabled={state !== "idle"}
               aria-live="polite"
-              className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold transition-colors ${
+              className={`flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs font-semibold leading-tight transition-colors ${
                 state === "sent"
                   ? "bg-emerald-100 text-emerald-800"
-                  : "border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 active:bg-stone-200 disabled:opacity-60"
+                  : "bg-cream-50 text-ink hover:bg-cream-100 active:bg-cream-200 disabled:opacity-60"
               }`}
             >
-              <span aria-hidden="true">{state === "sent" ? "✓" : ICONS[type]}</span>
+              <span aria-hidden="true" className="text-2xl leading-none">{state === "sent" ? "✓" : ICONS[type]}</span>
               {state === "sent" ? copy.sent : state === "sending" ? copy.sending : copy.labels[type]}
             </button>
           );

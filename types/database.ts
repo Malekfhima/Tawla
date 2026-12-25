@@ -711,6 +711,16 @@ export type Database = {
         }
         Returns: string
       }
+      create_order_once: {
+        Args: {
+          p_items: Json
+          p_note: string
+          p_person: string
+          p_request_id: string
+          p_token: string
+        }
+        Returns: string
+      }
       create_order_staff: {
         Args: {
           p_items: Json

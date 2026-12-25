@@ -43,6 +43,7 @@ function StatCard({
 }
 
 const QUICK_LINKS = [
+  { href: "/staff/serveur/addition", label: "Caisse & paiements", hint: "Encaisser les tables (espèces ou carte)" },
   { href: "/admin/menu", label: "Gérer la carte", hint: "Plats, prix, photos, allergènes" },
   { href: "/admin/tables", label: "Tables & QR", hint: "Créer une table, régénérer un jeton" },
   { href: "/admin/qr", label: "Imprimer les chevalets", hint: "Format A6 prêt à découper" },
