@@ -2,6 +2,7 @@ import Link from "next/link";
 import { loginFormAction } from "@/app/staff/login/actions";
 import { sanitizeNextPath } from "@/lib/validators/auth";
 import { LoginForm } from "@/components/staff/LoginForm";
+import { LogoMark } from "@/components/LogoMark";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +27,7 @@ export default async function LoginPage({
 
       <main className="relative mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-12">
         <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-700 text-lg font-bold text-white shadow-card"
-          >
-            T
-          </span>
+          <LogoMark className="h-12 w-12" />
           <div>
             <p className="tawla-eyebrow">Tawla</p>
             <h1 className="text-2xl font-bold tracking-tight text-ink">Espace personnel</h1>

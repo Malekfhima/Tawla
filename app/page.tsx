@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/LogoMark";
 
 const STEPS = [
   { title: "Scannez", body: "Le QR code posé sur la table ouvre la carte. Rien à installer." },
@@ -38,7 +39,10 @@ export default function HomePage() {
       <section className="tawla-hero px-6 pb-24 pt-8">
         <div className="mx-auto max-w-5xl">
           <div className="flex items-center justify-between gap-4">
-            <p className="text-xl font-bold tracking-tight text-white">Tawla</p>
+            <p className="flex items-center gap-3 text-2xl font-bold tracking-tight text-white">
+              <LogoMark inverted className="h-11 w-11" />
+              Tawla
+            </p>
             <Link
               href="/staff/login"
               className="tawla-btn bg-white/15 text-white hover:bg-white/25"

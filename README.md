@@ -1,3 +1,5 @@
+<img src="public/logo.svg" width="220" alt="Tawla">
+
 # Tawla — Commande à table par QR code
 
 Application Next.js 16 (App Router) + Supabase pour la commande à table par QR code.

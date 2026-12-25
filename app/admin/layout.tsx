@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/session";
 import { logoutAction } from "@/app/staff/login/actions";
 import { AdminNav } from "@/components/admin/AdminNav";
+import { LogoMark } from "@/components/LogoMark";
 
 export const dynamic = "force-dynamic";
 
@@ -14,12 +15,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <div className="mx-auto max-w-6xl px-4 py-3">
           <div className="mb-2 flex items-center gap-3">
             <Link href="/admin" className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-sm font-bold text-white shadow-sm"
-              >
-                T
-              </span>
+              <LogoMark className="h-9 w-9" />
               <span className="text-base font-bold tracking-tight text-ink">
                 Tawla <span className="font-medium text-brand-700">Admin</span>
               </span>
